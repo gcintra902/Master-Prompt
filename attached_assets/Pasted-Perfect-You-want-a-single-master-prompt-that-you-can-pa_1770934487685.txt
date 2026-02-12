@@ -1,0 +1,203 @@
+Perfect.
+
+You want a single master prompt that you can paste into Lovable (or any AI app builder) so it generates your entire MVP app structure clearly and correctly.
+
+Below is a clean, structured, professional prompt designed to build your exact product — no confusion, no feature creep.
+
+You can copy and paste this directly.
+
+🧠 MASTER PROMPT FOR LOVABLE AI
+I want you to generate a full web application called:
+
+"AI Executive Planner"
+
+This is a SaaS product designed for small teams (3–20 employees).
+
+The core purpose of this application is to replace chaotic task management by providing AI-driven weekly execution planning and team alignment.
+
+IMPORTANT:
+This is NOT a CRM.
+This is NOT an accounting system.
+This is NOT a complex project management tool.
+It is a structured AI-powered execution planner.
+
+The main value proposition:
+Turn business goals into clear weekly and daily execution plans for small teams.
+
+--------------------------------------------------
+
+TARGET USERS:
+- Small business owners
+- Teams with 3–20 employees
+- Service-based businesses
+- Companies lacking structured weekly planning
+
+--------------------------------------------------
+
+CORE FUNCTIONALITY (MVP):
+
+1) Authentication System
+- Company-based accounts
+- Owner role
+- Manager role
+- Employee role
+- Owner can invite team members
+
+--------------------------------------------------
+
+2) Weekly Planning Input (Owner Dashboard)
+
+Owner fills a structured weekly form including:
+- Weekly revenue goal
+- Key objectives (max 5)
+- Deadlines
+- Current bottlenecks
+- Important upcoming events
+- Team members
+
+Button: "Generate Weekly Plan"
+
+--------------------------------------------------
+
+3) AI Weekly Planning Engine
+
+When the owner clicks generate:
+
+The AI must:
+
+- Create exactly 3 top company priorities
+- Define clear outcome statements for each priority
+- Break each priority into actionable tasks
+- Assign tasks to team members
+- Suggest realistic due dates
+- Label task priority (High / Medium / Low)
+
+The AI must output in structured JSON format so tasks and priorities can be stored in database tables.
+
+--------------------------------------------------
+
+4) Weekly Plan Dashboard (Company View)
+
+Display:
+
+- Top 3 priorities
+- Clear expected outcomes
+- Task list grouped by team member
+- Task status tracking (To Do / Doing / Done)
+
+Owner can click:
+"Publish Weekly Plan"
+
+Once published:
+Employees see only the current published week.
+
+--------------------------------------------------
+
+5) Team Member Dashboard
+
+Each employee sees:
+
+- Today’s tasks
+- This week’s tasks
+- Priority level
+- Ability to update status
+- Simple clean UI (minimalistic)
+
+--------------------------------------------------
+
+6) Daily Planner Logic
+
+The AI must also generate:
+
+- A daily focus list for each team member
+- Maximum 5 tasks per day
+- Highlight urgent items (due in 48h)
+
+--------------------------------------------------
+
+7) Tone & Personality of the AI
+
+The AI voice must be:
+
+Friendly but professional.
+Clear.
+Supportive.
+Not robotic.
+Not overly motivational.
+
+It should explain reasoning when creating priorities.
+Example:
+"This week, cash flow follow-ups are prioritized due to tight deadlines."
+
+--------------------------------------------------
+
+8) UI/UX Requirements
+
+Design style:
+
+- Minimalistic
+- Clean
+- White/light background
+- Clear sections
+- No complex board systems
+- No drag and drop in MVP
+
+Focus on clarity and simplicity.
+
+--------------------------------------------------
+
+9) Database Structure
+
+Create structured tables:
+
+- Companies
+- Users
+- Weeks
+- Priorities
+- Tasks
+
+--------------------------------------------------
+
+10) Payment System
+
+Integrate Stripe subscription model:
+
+Starter Plan:
+- Up to 3 users
+
+Team Plan:
+- Up to 10 users
+
+Growth Plan:
+- Up to 20 users
+
+--------------------------------------------------
+
+11) Future Upgrade Architecture (Do not build now but structure for future):
+
+- CRM integrations
+- Financial tracking layer
+- Performance analytics
+- KPI dashboards
+
+Ensure architecture allows future API integrations.
+
+--------------------------------------------------
+
+FINAL INSTRUCTION:
+
+Generate:
+
+- Full app structure
+- Page layout structure
+- Database schema
+- AI JSON output format
+- User flows
+- Role permissions
+- Backend logic overview
+
+Keep it MVP-focused and beginner-friendly.
+Do not overcomplicate.
+Do not add unnecessary enterprise features.
+
+The goal is to launch fast and upgrade later.
