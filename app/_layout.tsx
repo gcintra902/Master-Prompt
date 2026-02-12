@@ -17,6 +17,7 @@ function RootLayoutNav() {
       <Stack.Screen name="index" options={{ headerShown: false }} />
       <Stack.Screen name="(owner-tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="(employee-tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="property/[id]" options={{ headerShown: false }} />
     </Stack>
   );
 }
