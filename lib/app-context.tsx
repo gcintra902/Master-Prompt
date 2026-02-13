@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { router } from 'expo-router';
 
 export type Role = 'owner' | 'manager' | 'employee';
 export type TaskStatus = 'todo' | 'doing' | 'done';
@@ -159,6 +160,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCurrentUser(null);
     await AsyncStorage.removeItem(STORAGE_KEYS.ROLE);
     await AsyncStorage.removeItem(STORAGE_KEYS.USER);
+    router.replace("/");
   }, []);
 
   const addTeamMember = useCallback(async (name: string, role: Role) => {

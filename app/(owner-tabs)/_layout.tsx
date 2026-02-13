@@ -1,5 +1,5 @@
 import { isLiquidGlassAvailable } from "expo-glass-effect";
-import { Tabs, router, Redirect } from "expo-router";
+import { Tabs } from "expo-router";
 import { NativeTabs, Icon, Label } from "expo-router/unstable-native-tabs";
 import { BlurView } from "expo-blur";
 import { Platform, StyleSheet, useColorScheme, View, Pressable } from "react-native";
@@ -150,12 +150,6 @@ function ClassicTabLayout() {
 }
 
 export default function OwnerTabLayout() {
-  const { currentRole } = useApp();
-
-  if (!currentRole) {
-    return <Redirect href="/" />;
-  }
-
   if (isLiquidGlassAvailable()) {
     return <NativeTabLayout />;
   }
