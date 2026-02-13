@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useCallback } from 'react';
-import { StyleSheet, Text, View, FlatList, Pressable, Platform, Alert, ActivityIndicator, ScrollView } from 'react-native';
+import { StyleSheet, Text, View, FlatList, Pressable, Platform, Alert, ActivityIndicator, ScrollView, Modal, TextInput } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
@@ -26,6 +26,14 @@ interface HouseTask {
   notes: string;
 }
 
+interface PhaseDate {
+  id: string;
+  house_id: string;
+  phase_name: string;
+  start_date: string | null;
+  end_date: string | null;
+}
+
 interface HouseDetail {
   id: string;
   address: string;
@@ -36,6 +44,7 @@ interface HouseDetail {
   template_name: string;
   notes: string;
   tasks: HouseTask[];
+  phases: PhaseDate[];
 }
 
 const TASK_STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; icon: keyof typeof Ionicons.glyphMap }> = {
@@ -204,6 +213,107 @@ function TaskItem({ task, onStatusChange, allTasks }: { task: HouseTask; onStatu
   );
 }
 
+function PhaseDateEditor({ phase, phaseDate, houseId }: { phase: string; phaseDate?: PhaseDate; houseId: string }) {
+  const [editing, setEditing] = useState(false);
+  const [startVal, setStartVal] = useState(phaseDate?.start_date || '');
+  const [endVal, setEndVal] = useState(phaseDate?.end_date || '');
+
+  const mutation = useMutation({
+    mutationFn: async (data: { start_date: string | null; end_date: string | null }) => {
+      const res = await apiRequest('PUT', `/api/timeline/houses/${houseId}/phases/${encodeURIComponent(phase)}`, data);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/timeline/houses', houseId] });
+      setEditing(false);
+    },
+  });
+
+  const formatDisplay = (d: string | null | undefined) => {
+    if (!d) return null;
+    const date = new Date(d + 'T00:00:00');
+    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  };
+
+  const handleSave = () => {
+    const isValidDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(v + 'T00:00:00').getTime());
+    mutation.mutate({
+      start_date: isValidDate(startVal) ? startVal : null,
+      end_date: isValidDate(endVal) ? endVal : null,
+    });
+  };
+
+  const startDisplay = formatDisplay(phaseDate?.start_date);
+  const endDisplay = formatDisplay(phaseDate?.end_date);
+  const hasDates = startDisplay || endDisplay;
+
+  if (editing) {
+    return (
+      <View style={styles.phaseDateEditRow}>
+        <View style={styles.phaseDateInputGroup}>
+          <Text style={styles.phaseDateInputLabel}>Start</Text>
+          <TextInput
+            style={styles.phaseDateInput}
+            value={startVal}
+            onChangeText={setStartVal}
+            placeholder="YYYY-MM-DD"
+            placeholderTextColor="#CBD5E1"
+            maxLength={10}
+            testID={`phase-start-input-${phase}`}
+          />
+        </View>
+        <View style={styles.phaseDateInputGroup}>
+          <Text style={styles.phaseDateInputLabel}>End</Text>
+          <TextInput
+            style={styles.phaseDateInput}
+            value={endVal}
+            onChangeText={setEndVal}
+            placeholder="YYYY-MM-DD"
+            placeholderTextColor="#CBD5E1"
+            maxLength={10}
+            testID={`phase-end-input-${phase}`}
+          />
+        </View>
+        <Pressable
+          onPress={handleSave}
+          style={({ pressed }) => [styles.phaseDateSaveBtn, pressed && { opacity: 0.7 }]}
+          testID={`phase-save-dates-${phase}`}
+        >
+          <Ionicons name="checkmark" size={18} color="#FFF" />
+        </Pressable>
+        <Pressable
+          onPress={() => { setEditing(false); setStartVal(phaseDate?.start_date || ''); setEndVal(phaseDate?.end_date || ''); }}
+          style={({ pressed }) => [styles.phaseDateCancelBtn, pressed && { opacity: 0.7 }]}
+        >
+          <Ionicons name="close" size={18} color="#94A3B8" />
+        </Pressable>
+      </View>
+    );
+  }
+
+  return (
+    <Pressable
+      onPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); setEditing(true); }}
+      style={({ pressed }) => [styles.phaseDateDisplay, pressed && { opacity: 0.7 }]}
+      testID={`phase-dates-${phase}`}
+    >
+      {hasDates ? (
+        <View style={styles.phaseDateRow}>
+          <Ionicons name="calendar-outline" size={12} color={Colors.light.accent} />
+          <Text style={styles.phaseDateText}>
+            {startDisplay || '?'} — {endDisplay || '?'}
+          </Text>
+        </View>
+      ) : (
+        <View style={styles.phaseDateRow}>
+          <Ionicons name="calendar-outline" size={12} color={Colors.light.textTertiary} />
+          <Text style={styles.phaseDatePlaceholder}>Add dates</Text>
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
 export default function PropertyDetailScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -315,13 +425,27 @@ export default function PropertyDetailScreen() {
     return groups;
   }, [filteredTasks]);
 
+  const phaseDateMap = useMemo(() => {
+    const map = new Map<string, PhaseDate>();
+    if (house?.phases) {
+      for (const p of house.phases) {
+        map.set(p.phase_name, p);
+      }
+    }
+    return map;
+  }, [house?.phases]);
+
   const renderPhaseGroup = ({ item }: { item: { phase: string; tasks: HouseTask[] } }) => {
     const phaseDone = item.tasks.filter(t => t.status === 'DONE').length;
     const phaseTotal = item.tasks.length;
+    const pd = phaseDateMap.get(item.phase);
     return (
       <View style={styles.phaseSection}>
         <View style={styles.phaseHeader}>
-          <Text style={styles.phaseTitle}>{item.phase}</Text>
+          <View style={styles.phaseHeaderLeft}>
+            <Text style={styles.phaseTitle}>{item.phase}</Text>
+            <PhaseDateEditor phase={item.phase} phaseDate={pd} houseId={house!.id} />
+          </View>
           <Text style={styles.phaseCount}>{phaseDone}/{phaseTotal}</Text>
         </View>
         {item.tasks.map(task => (
@@ -647,13 +771,79 @@ const styles = StyleSheet.create({
   phaseHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     paddingVertical: 6,
+  },
+  phaseHeaderLeft: {
+    flex: 1,
+    gap: 4,
   },
   phaseTitle: {
     fontSize: 15,
     fontFamily: 'Inter_600SemiBold',
     color: Colors.light.text,
+  },
+  phaseDateDisplay: {
+    alignSelf: 'flex-start',
+  },
+  phaseDateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  phaseDateText: {
+    fontSize: 11,
+    fontFamily: 'Inter_500Medium',
+    color: Colors.light.accent,
+  },
+  phaseDatePlaceholder: {
+    fontSize: 11,
+    fontFamily: 'Inter_400Regular',
+    color: Colors.light.textTertiary,
+  },
+  phaseDateEditRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 6,
+    paddingTop: 2,
+  },
+  phaseDateInputGroup: {
+    flex: 1,
+    gap: 2,
+  },
+  phaseDateInputLabel: {
+    fontSize: 9,
+    fontFamily: 'Inter_500Medium',
+    color: Colors.light.textTertiary,
+    textTransform: 'uppercase' as const,
+    letterSpacing: 0.5,
+  },
+  phaseDateInput: {
+    fontSize: 12,
+    fontFamily: 'Inter_500Medium',
+    color: Colors.light.text,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: Colors.light.border,
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+  },
+  phaseDateSaveBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 6,
+    backgroundColor: Colors.light.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  phaseDateCancelBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 6,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   phaseCount: {
     fontSize: 12,
