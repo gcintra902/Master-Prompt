@@ -40,6 +40,7 @@ interface HouseDetail {
 
 const TASK_STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; icon: keyof typeof Ionicons.glyphMap }> = {
   LOCKED: { label: 'Locked', color: '#94A3B8', bg: '#F1F5F9', icon: 'lock-closed' },
+  PENDING: { label: 'Pending', color: '#F59E0B', bg: '#FEF3C7', icon: 'warning' },
   READY: { label: 'Ready', color: '#0EA5E9', bg: '#E0F2FE', icon: 'radio-button-off' },
   IN_PROGRESS: { label: 'In Progress', color: '#F59E0B', bg: '#FEF3C7', icon: 'time' },
   DONE: { label: 'Done', color: '#10B981', bg: '#D1FAE5', icon: 'checkmark-circle' },
@@ -54,34 +55,14 @@ const STEP_TYPE_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   MILESTONE: 'flag',
 };
 
-const ACTION_BUTTONS: Record<string, { targets: string[]; primary: string }> = {
-  READY: { targets: ['IN_PROGRESS', 'BLOCKED', 'DONE'], primary: 'IN_PROGRESS' },
-  IN_PROGRESS: { targets: ['DONE', 'BLOCKED', 'READY'], primary: 'DONE' },
-  BLOCKED: { targets: ['IN_PROGRESS', 'READY', 'CANCELED'], primary: 'IN_PROGRESS' },
-  DONE: { targets: ['IN_PROGRESS', 'READY'], primary: 'IN_PROGRESS' },
-  CANCELED: { targets: ['READY'], primary: 'READY' },
-  LOCKED: { targets: [], primary: '' },
-};
-
-const ACTION_LABELS: Record<string, { label: string; icon: keyof typeof Ionicons.glyphMap }> = {
-  IN_PROGRESS: { label: 'Start', icon: 'play' },
-  DONE: { label: 'Done', icon: 'checkmark' },
-  BLOCKED: { label: 'Block', icon: 'alert-circle' },
-  READY: { label: 'Ready', icon: 'radio-button-off' },
-  CANCELED: { label: 'Cancel', icon: 'close-circle' },
-};
-
 function TaskItem({ task, onStatusChange, allTasks }: { task: HouseTask; onStatusChange: (newStatus: string) => void; allTasks: HouseTask[] }) {
   const [expanded, setExpanded] = useState(false);
   const cfg = TASK_STATUS_CONFIG[task.status] || TASK_STATUS_CONFIG.LOCKED;
   const typeIcon = STEP_TYPE_ICONS[task.step_type] || 'construct';
-  const actions = ACTION_BUTTONS[task.status] || ACTION_BUTTONS.LOCKED;
 
-  const formatDate = (d: string | null) => {
-    if (!d) return '';
-    const date = new Date(d);
-    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  };
+  const isLocked = task.status === 'LOCKED';
+  const isPending = task.status === 'PENDING' || task.status === 'READY' || task.status === 'IN_PROGRESS';
+  const isDone = task.status === 'DONE';
 
   const handleAction = (targetStatus: string) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -89,12 +70,11 @@ function TaskItem({ task, onStatusChange, allTasks }: { task: HouseTask; onStatu
     setExpanded(false);
   };
 
-  const handlePrimaryAction = () => {
-    if (!actions.primary) return;
-    handleAction(actions.primary);
+  const formatDate = (d: string | null) => {
+    if (!d) return '';
+    const date = new Date(d);
+    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   };
-
-  const isLocked = task.status === 'LOCKED';
 
   return (
     <View
@@ -102,14 +82,14 @@ function TaskItem({ task, onStatusChange, allTasks }: { task: HouseTask; onStatu
       testID={`task-${task.step_code}`}
     >
       <Pressable
-        onPress={() => { if (!isLocked) setExpanded(!expanded); }}
-        style={({ pressed }) => [styles.taskTop, pressed && !isLocked && { opacity: 0.7 }]}
+        onPress={() => setExpanded(!expanded)}
+        style={({ pressed }) => [styles.taskTop, pressed && { opacity: 0.7 }]}
       >
         <View style={[styles.taskIcon, { backgroundColor: cfg.bg }]}>
           <Ionicons name={typeIcon} size={16} color={cfg.color} />
         </View>
         <View style={styles.taskInfo}>
-          <Text style={[styles.taskTitle, task.status === 'DONE' && styles.taskTitleDone]} numberOfLines={2}>{task.title}</Text>
+          <Text style={[styles.taskTitle, isDone && styles.taskTitleDone]} numberOfLines={2}>{task.title}</Text>
           <View style={styles.taskMeta}>
             {task.trade ? (
               <View style={styles.tradeBadge}>
@@ -127,78 +107,95 @@ function TaskItem({ task, onStatusChange, allTasks }: { task: HouseTask; onStatu
             ) : null}
           </View>
         </View>
-        {actions.primary && !expanded ? (
-          <Pressable
-            onPress={(e) => { e.stopPropagation(); handlePrimaryAction(); }}
-            style={({ pressed }) => [styles.primaryActionBtn, { backgroundColor: TASK_STATUS_CONFIG[actions.primary]?.color || Colors.light.accent }, pressed && { opacity: 0.7, transform: [{ scale: 0.95 }] }]}
-            testID={`task-action-${task.step_code}`}
-          >
-            <Ionicons name={ACTION_LABELS[actions.primary]?.icon || 'play'} size={14} color="#FFF" />
-            <Text style={styles.primaryActionText}>{ACTION_LABELS[actions.primary]?.label}</Text>
-          </Pressable>
+
+        {!expanded ? (
+          isLocked ? (
+            <Pressable
+              onPress={(e) => { e.stopPropagation(); setExpanded(true); }}
+              style={({ pressed }) => [styles.unlockBtn, pressed && { opacity: 0.7, transform: [{ scale: 0.95 }] }]}
+              testID={`task-unlock-${task.step_code}`}
+            >
+              <Ionicons name="lock-open" size={14} color="#FFF" />
+              <Text style={styles.unlockBtnText}>Unlock</Text>
+            </Pressable>
+          ) : isPending ? (
+            <View style={[styles.statusChip, { backgroundColor: '#FEF3C7' }]}>
+              <Ionicons name="warning" size={13} color="#F59E0B" />
+              <Text style={[styles.statusChipText, { color: '#F59E0B' }]}>Pending</Text>
+            </View>
+          ) : isDone ? (
+            <View style={[styles.statusChip, { backgroundColor: '#D1FAE5' }]}>
+              <Ionicons name="checkmark-circle" size={13} color="#10B981" />
+              <Text style={[styles.statusChipText, { color: '#10B981' }]}>Done</Text>
+            </View>
+          ) : (
+            <View style={[styles.statusChip, { backgroundColor: cfg.bg }]}>
+              <Ionicons name={cfg.icon} size={13} color={cfg.color} />
+              <Text style={[styles.statusChipText, { color: cfg.color }]}>{cfg.label}</Text>
+            </View>
+          )
         ) : (
-          <View style={[styles.statusChip, { backgroundColor: cfg.bg }]}>
-            <Ionicons name={cfg.icon} size={13} color={cfg.color} />
-            <Text style={[styles.statusChipText, { color: cfg.color }]}>{cfg.label}</Text>
-          </View>
+          <Pressable
+            onPress={(e) => { e.stopPropagation(); setExpanded(false); }}
+            hitSlop={8}
+          >
+            <Ionicons name="chevron-up" size={20} color={Colors.light.textTertiary} />
+          </Pressable>
         )}
       </Pressable>
 
-      {expanded && actions.targets.length > 0 ? (
+      {expanded ? (
         <View style={styles.actionRow}>
-          {actions.targets.map(targetStatus => {
-            const targetCfg = TASK_STATUS_CONFIG[targetStatus];
-            const actionLabel = ACTION_LABELS[targetStatus];
-            if (!targetCfg || !actionLabel) return null;
-            const isPrimary = targetStatus === actions.primary;
-            return (
-              <Pressable
-                key={targetStatus}
-                onPress={() => handleAction(targetStatus)}
-                style={({ pressed }) => [
-                  styles.actionBtn,
-                  isPrimary ? { backgroundColor: targetCfg.color } : { backgroundColor: targetCfg.bg, borderWidth: 1, borderColor: targetCfg.color + '40' },
-                  pressed && { opacity: 0.7, transform: [{ scale: 0.96 }] },
-                ]}
-                testID={`task-set-${targetStatus.toLowerCase()}-${task.step_code}`}
-              >
-                <Ionicons name={actionLabel.icon} size={14} color={isPrimary ? '#FFF' : targetCfg.color} />
-                <Text style={[styles.actionBtnText, { color: isPrimary ? '#FFF' : targetCfg.color }]}>{actionLabel.label}</Text>
-              </Pressable>
-            );
-          })}
+          <Pressable
+            onPress={() => handleAction('PENDING')}
+            style={({ pressed }) => [
+              styles.actionBtn,
+              { backgroundColor: isPending ? '#FEF3C7' : '#FFF7ED', borderWidth: 1, borderColor: '#F59E0B40' },
+              isPending && { borderColor: '#F59E0B', borderWidth: 2 },
+              pressed && { opacity: 0.7, transform: [{ scale: 0.96 }] },
+            ]}
+            testID={`task-set-pending-${task.step_code}`}
+          >
+            <Ionicons name="warning" size={16} color="#F59E0B" />
+            <Text style={[styles.actionBtnText, { color: '#F59E0B' }]}>Pending</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => handleAction('DONE')}
+            style={({ pressed }) => [
+              styles.actionBtn,
+              isDone ? { backgroundColor: '#10B981', borderWidth: 2, borderColor: '#10B981' } : { backgroundColor: '#D1FAE5', borderWidth: 1, borderColor: '#10B98140' },
+              pressed && { opacity: 0.7, transform: [{ scale: 0.96 }] },
+            ]}
+            testID={`task-set-done-${task.step_code}`}
+          >
+            <Ionicons name="checkmark-circle" size={16} color={isDone ? '#FFF' : '#10B981'} />
+            <Text style={[styles.actionBtnText, { color: isDone ? '#FFF' : '#10B981' }]}>Done</Text>
+          </Pressable>
+
+          <Pressable
+            onPress={() => handleAction('LOCKED')}
+            style={({ pressed }) => [
+              styles.actionBtn,
+              isLocked ? { backgroundColor: '#94A3B8', borderWidth: 2, borderColor: '#94A3B8' } : { backgroundColor: '#F1F5F9', borderWidth: 1, borderColor: '#94A3B840' },
+              pressed && { opacity: 0.7, transform: [{ scale: 0.96 }] },
+            ]}
+            testID={`task-set-lock-${task.step_code}`}
+          >
+            <Ionicons name="lock-closed" size={16} color={isLocked ? '#FFF' : '#94A3B8'} />
+            <Text style={[styles.actionBtnText, { color: isLocked ? '#FFF' : '#94A3B8' }]}>Lock</Text>
+          </Pressable>
         </View>
       ) : null}
 
-      {isLocked && task.dependency_codes && task.dependency_codes.length > 0 ? (
-        <View style={styles.depRow}>
-          <Ionicons name="lock-closed-outline" size={11} color={Colors.light.textTertiary} />
-          <Text style={styles.depText}>
-            Waiting on: {task.dependency_codes.map(code => {
-              const depTask = allTasks.find(t => t.step_code === code);
-              if (!depTask) return code;
-              const depDone = depTask.status === 'DONE';
-              return depDone ? '' : depTask.title;
-            }).filter(Boolean).join(', ')}
-          </Text>
-        </View>
-      ) : null}
-      {!isLocked && task.dependency_codes && task.dependency_codes.length > 0 ? (
-        <View style={styles.depRow}>
-          <Ionicons name="checkmark-circle" size={11} color={Colors.light.success} />
-          <Text style={[styles.depText, { color: Colors.light.success }]}>
-            All dependencies complete
-          </Text>
-        </View>
-      ) : null}
       {(() => {
         const unlocks = allTasks.filter(t => t.dependency_codes && t.dependency_codes.includes(task.step_code));
-        if (unlocks.length === 0 || task.status === 'DONE') return null;
+        if (unlocks.length === 0 || isDone) return null;
         return (
           <View style={styles.depRow}>
-            <Ionicons name="lock-open-outline" size={11} color="#8B5CF6" />
+            <Ionicons name="arrow-forward" size={11} color="#8B5CF6" />
             <Text style={[styles.depText, { color: '#8B5CF6' }]}>
-              Completing this unlocks: {unlocks.map(t => t.title).join(', ')}
+              Next: {unlocks.map(t => t.title).join(', ')}
             </Text>
           </View>
         );
@@ -272,19 +269,18 @@ export default function PropertyDetailScreen() {
   const phases = [...new Set(tasks.map(t => t.phase))];
   let filteredTasks = selectedPhase ? tasks.filter(t => t.phase === selectedPhase) : tasks;
   if (statusFilter) {
-    if (statusFilter === 'ACTIONABLE') {
-      filteredTasks = filteredTasks.filter(t => t.status === 'READY' || t.status === 'IN_PROGRESS');
+    if (statusFilter === 'PENDING') {
+      filteredTasks = filteredTasks.filter(t => t.status === 'PENDING' || t.status === 'READY' || t.status === 'IN_PROGRESS');
     } else {
       filteredTasks = filteredTasks.filter(t => t.status === statusFilter);
     }
   }
 
   const doneTasks = tasks.filter(t => t.status === 'DONE').length;
+  const pendingTasks = tasks.filter(t => t.status === 'PENDING' || t.status === 'READY' || t.status === 'IN_PROGRESS').length;
+  const lockedTasks = tasks.filter(t => t.status === 'LOCKED').length;
   const totalTasks = tasks.length;
   const progress = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
-
-  const readyCount = tasks.filter(t => t.status === 'READY').length;
-  const inProgressCount = tasks.filter(t => t.status === 'IN_PROGRESS').length;
 
   const houseStatusConfig: Record<string, { label: string; color: string; bg: string }> = {
     ACTIVE: { label: 'Active', color: Colors.light.accent, bg: Colors.light.accentLight },
@@ -389,12 +385,12 @@ export default function PropertyDetailScreen() {
               <View style={styles.progressStats}>
                 <Text style={styles.progressLabel}>{doneTasks}/{totalTasks} done</Text>
                 <View style={styles.progressMini}>
-                  <View style={[styles.miniDot, { backgroundColor: Colors.light.accent }]} />
-                  <Text style={styles.miniLabel}>{readyCount} ready</Text>
+                  <View style={[styles.miniDot, { backgroundColor: '#F59E0B' }]} />
+                  <Text style={styles.miniLabel}>{pendingTasks} pending</Text>
                 </View>
                 <View style={styles.progressMini}>
-                  <View style={[styles.miniDot, { backgroundColor: Colors.light.warning }]} />
-                  <Text style={styles.miniLabel}>{inProgressCount} active</Text>
+                  <View style={[styles.miniDot, { backgroundColor: '#94A3B8' }]} />
+                  <Text style={styles.miniLabel}>{lockedTasks} locked</Text>
                 </View>
               </View>
             </View>
@@ -408,12 +404,21 @@ export default function PropertyDetailScreen() {
                   <Text style={[styles.filterChipText, !statusFilter && styles.filterChipTextActive]}>All ({totalTasks})</Text>
                 </Pressable>
                 <Pressable
-                  onPress={() => setStatusFilter(statusFilter === 'ACTIONABLE' ? null : 'ACTIONABLE')}
-                  style={[styles.filterChip, statusFilter === 'ACTIONABLE' && { backgroundColor: '#DBEAFE' }]}
+                  onPress={() => setStatusFilter(statusFilter === 'LOCKED' ? null : 'LOCKED')}
+                  style={[styles.filterChip, statusFilter === 'LOCKED' && { backgroundColor: '#F1F5F9' }]}
                 >
-                  <Ionicons name="flash" size={12} color={statusFilter === 'ACTIONABLE' ? '#2563EB' : Colors.light.textTertiary} />
-                  <Text style={[styles.filterChipText, statusFilter === 'ACTIONABLE' && { color: '#2563EB', fontFamily: 'Inter_600SemiBold' as const }]}>
-                    To Do ({readyCount + inProgressCount})
+                  <Ionicons name="lock-closed" size={12} color={statusFilter === 'LOCKED' ? '#94A3B8' : Colors.light.textTertiary} />
+                  <Text style={[styles.filterChipText, statusFilter === 'LOCKED' && { color: '#64748B', fontFamily: 'Inter_600SemiBold' as const }]}>
+                    Locked ({lockedTasks})
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setStatusFilter(statusFilter === 'PENDING' ? null : 'PENDING')}
+                  style={[styles.filterChip, statusFilter === 'PENDING' && { backgroundColor: '#FEF3C7' }]}
+                >
+                  <Ionicons name="warning" size={12} color={statusFilter === 'PENDING' ? '#F59E0B' : Colors.light.textTertiary} />
+                  <Text style={[styles.filterChipText, statusFilter === 'PENDING' && { color: '#F59E0B', fontFamily: 'Inter_600SemiBold' as const }]}>
+                    Pending ({pendingTasks})
                   </Text>
                 </Pressable>
                 <Pressable
@@ -423,15 +428,6 @@ export default function PropertyDetailScreen() {
                   <Ionicons name="checkmark-circle" size={12} color={statusFilter === 'DONE' ? '#10B981' : Colors.light.textTertiary} />
                   <Text style={[styles.filterChipText, statusFilter === 'DONE' && { color: '#10B981', fontFamily: 'Inter_600SemiBold' as const }]}>
                     Done ({doneTasks})
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => setStatusFilter(statusFilter === 'BLOCKED' ? null : 'BLOCKED')}
-                  style={[styles.filterChip, statusFilter === 'BLOCKED' && { backgroundColor: '#FEE2E2' }]}
-                >
-                  <Ionicons name="alert-circle" size={12} color={statusFilter === 'BLOCKED' ? '#EF4444' : Colors.light.textTertiary} />
-                  <Text style={[styles.filterChipText, statusFilter === 'BLOCKED' && { color: '#EF4444', fontFamily: 'Inter_600SemiBold' as const }]}>
-                    Blocked
                   </Text>
                 </Pressable>
               </View>
@@ -673,21 +669,19 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   taskCardLocked: {
-    opacity: 0.55,
+    opacity: 0.6,
+    backgroundColor: '#FAFAFA',
   },
-  taskCardPressed: {
-    backgroundColor: Colors.light.borderLight,
-    transform: [{ scale: 0.99 }],
-  },
-  primaryActionBtn: {
+  unlockBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: 8,
+    backgroundColor: '#6366F1',
   },
-  primaryActionText: {
+  unlockBtnText: {
     fontSize: 12,
     fontFamily: 'Inter_600SemiBold' as const,
     color: '#FFF',

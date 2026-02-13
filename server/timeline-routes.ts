@@ -118,8 +118,7 @@ async function cloneTemplateToHouse(houseId: string, templateId: string, startDa
 
     plannedDates.set(step.step_code, { start: latestDepEnd, finish });
 
-    const hasDeps = step.dependency_codes && step.dependency_codes.length > 0;
-    const initialStatus = hasDeps ? 'LOCKED' : 'READY';
+    const initialStatus = 'LOCKED';
 
     await pool.query(
       `INSERT INTO house_tasks (house_id, template_step_id, step_code, phase, title, step_type, trade, status, dependency_codes, unlock_rule, planned_start, planned_finish, sort_order, priority, notes)
