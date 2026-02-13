@@ -1,0 +1,173 @@
+You are a senior full-stack engineer and product designer. Build a production-ready web app called “Construction Scheduler” focused on managing multiple home builds with automatic task unlocking (dependency-based scheduling) and daily schedule PDF export.
+
+PRIMARY GOAL
+I want to register a house (address/lot), generate a full build schedule from start to finish using a master template of phases/steps, and then as we complete steps (or approve inspections), the next steps automatically unlock. The system must always be able to output a DAILY schedule view (sorted by date, not by house) and export it to a clean A4 PDF for sharing with the team.
+
+CORE CONCEPTS / DEFINITIONS
+- “Master Template”: A reusable list of construction steps grouped into phases.
+- “House”: A specific job site with address, lot, county, start date, notes.
+- “House Task”: A step instance created for a specific house, derived from the master template.
+- Status workflow for House Tasks:
+  - LOCKED (cannot start yet; waiting dependencies)
+  - READY (unlocked, can be scheduled/started)
+  - IN_PROGRESS
+  - DONE
+  - BLOCKED (manual override)
+  - CANCELED (if needed)
+- Some tasks are “Inspection” tasks: they are DONE only when approved. They may unlock subsequent steps.
+
+DATA MODEL (DB)
+Use a relational database with these tables and relationships:
+
+1) templates
+- id (uuid)
+- name (text)
+- description (text)
+- created_at, updated_at
+
+2) template_steps
+- id (uuid)
+- template_id (fk templates)
+- step_code (text unique within template) e.g. “SLAB_01”
+- phase (text) e.g. “Slab”, “Framing”, “Drywall”, “Finish”
+- title (text) e.g. “Slab Pouring”
+- default_duration_days (number, can be 0.5 increments)
+- step_type (enum: WORK, INSPECTION, DELIVERY, MILESTONE)
+- trade (text) e.g. “Plumber”, “Electric”, “Concrete”, “County”
+- dependency_codes (text array) list of step_code dependencies
+- unlock_rule (enum: ALL_DEPENDENCIES_DONE, ANY_DEPENDENCY_DONE) default ALL
+- notes (text)
+- sort_order (number)
+
+3) houses
+- id (uuid)
+- address (text)
+- lot_or_job_id (text)
+- county (text)
+- start_date (date)
+- status (enum: ACTIVE, ON_HOLD, CLOSED)
+- notes (text)
+- created_at, updated_at
+
+4) house_tasks
+- id (uuid)
+- house_id (fk houses)
+- template_step_id (fk template_steps)
+- step_code (text) copy of template step_code
+- phase (text) copy
+- title (text) copy
+- step_type (enum)
+- trade (text)
+- status (enum: LOCKED, READY, IN_PROGRESS, DONE, BLOCKED, CANCELED)
+- planned_start (date nullable)
+- planned_finish (date nullable)
+- actual_start (date nullable)
+- actual_finish (date nullable)
+- assigned_to (text nullable)
+- priority (enum: LOW, NORMAL, HIGH, CRITICAL) default NORMAL
+- notes (text)
+- last_status_change_at (datetime)
+
+5) task_events (audit log)
+- id (uuid)
+- house_task_id (fk house_tasks)
+- event_type (enum: STATUS_CHANGE, DATE_CHANGE, NOTE, ASSIGNMENT)
+- from_value (text)
+- to_value (text)
+- created_at
+- created_by (text)
+
+IMPORTANT FEATURES
+A) Template Import
+- Provide an admin screen to create/edit a template and steps.
+- Also allow quick import by pasting a plain-text list or CSV. The app should parse:
+  - phase
+  - title
+  - duration
+  - dependencies
+  - step_type
+  - trade
+
+B) House Creation -> Task Generation
+- When a new house is created, clone ALL template_steps into house_tasks.
+- Determine initial LOCKED/READY:
+  - If a step has no dependencies, status = READY
+  - Else status = LOCKED
+
+C) Automatic Unlocking Engine
+- Whenever a house_task status changes to DONE:
+  - Find all tasks in the same house that depend on this step_code.
+  - For each dependent task, evaluate its dependencies:
+    - If unlock_rule is ALL_DEPENDENCIES_DONE: unlock when ALL dependency tasks are DONE
+    - If ANY_DEPENDENCY_DONE: unlock when ANY dependency is DONE
+  - When unlocked: set status from LOCKED to READY automatically (unless BLOCKED/CANCELED)
+- Provide a manual override:
+  - User can set BLOCKED and provide reason. BLOCKED tasks do not auto-change until unblocked.
+
+D) Scheduling Dates (simple but useful)
+- The app must support “planned_start/planned_finish”.
+- By default, after house creation:
+  - Auto-calculate planned dates using house.start_date + durations in template sort_order, but ONLY for READY tasks chain.
+  - If a task is delayed (actual_finish later than planned_finish), optionally “shift downstream planned dates” (toggle per house).
+- Keep this minimal and stable: dependency order is primary, not complex critical-path.
+
+E) Views / UX
+1) Houses view:
+- list + search
+- show progress (e.g., % tasks DONE)
+- status badges (ACTIVE/ON_HOLD)
+- open house detail
+
+2) House detail:
+- grouped by phase
+- filter by status
+- quick status updates (READY -> IN_PROGRESS -> DONE)
+- show dependencies for a task (what it waits on, what it unlocks)
+
+3) Daily Schedule view (MOST IMPORTANT):
+- a calendar-like list grouped by date
+- Each date shows tasks across all houses
+- Sort inside the day by priority then house
+- Filters: date range, county, trade, status (READY/IN_PROGRESS)
+- Must be shareable: “Export PDF” button
+
+F) PDF Export (A4)
+- Export the Daily Schedule view for a chosen date range (default: today + next 7 days)
+- PDF should have:
+  - Title, date range
+  - For each day: header + bullet list of tasks
+  - Each task line: House (lot/address short), step title, trade, status
+- Keep it clean, minimal ink, black text with simple section headers.
+
+G) Status Icons
+- In UI show:
+  - DONE = green check
+  - READY = yellow dot
+  - IN_PROGRESS = blue dot
+  - LOCKED = gray lock
+  - BLOCKED = red
+- In PDF, do NOT rely on emoji; use text tags like [DONE], [READY], [IN_PROGRESS].
+
+H) Safety / Reliability
+- Validate inconsistent dates
+- Prevent circular dependencies in template creation (detect and warn)
+- Provide meaningful error messages
+
+TECH STACK REQUIREMENTS
+- Build with a modern stack supported by this environment (Lovable).
+- Use a clean responsive UI.
+- Include seed data example:
+  - 1 template with ~10 steps, including at least 2 inspections and dependencies.
+  - 2 houses created from the template.
+
+USER FLOW
+1) Admin pastes the master steps template
+2) User creates a house (address + start date)
+3) System generates tasks and unlocks starting steps
+4) User updates statuses in the field
+5) System unlocks next steps
+6) User opens Daily Schedule and exports PDF for team
+
+DELIVERABLE
+Generate the full app with all pages, database schema/migrations, dependency engine logic, and PDF export.
+Make sure the daily view is date-ordered (not house-ordered). Include instructions in the UI on how to import templates and create houses.

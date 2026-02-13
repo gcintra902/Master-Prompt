@@ -1,0 +1,246 @@
+Perfeito. Agora vamos fazer isso do jeito certo.
+
+Você NÃO quer criar um novo app.
+Você quer que o Lovable adicione uma ferramenta nova dentro do seu app existente, chamada:
+
+Timeline Plus
+
+Então abaixo está a versão ajustada da prompt, focada em extensão / feature addition, não criação do zero.
+
+Você pode copiar exatamente como está 👇
+
+🔥 PROMPT PARA LOVABLE AI (Adicionar Timeline Plus ao App Existente)
+You are a senior full-stack engineer working inside an EXISTING web application.
+
+DO NOT create a new app.
+DO NOT recreate authentication or core structure.
+You must ADD a new internal module/feature to my current application.
+
+The name of this new feature is:
+
+“Timeline Plus”
+
+This feature must integrate into the current app structure, navigation, database, and UI system.
+
+-------------------------------------------------------
+PRIMARY OBJECTIVE
+-------------------------------------------------------
+
+Timeline Plus is an advanced construction scheduling engine that:
+
+• Allows me to register a house (address / lot)
+• Automatically generates a full build schedule using a master template
+• Automatically unlocks steps based on dependency logic
+• Produces a DAILY schedule view sorted by DATE (not by house)
+• Allows exporting that daily view to a clean A4 PDF
+
+This must integrate with my current app’s design system.
+
+-------------------------------------------------------
+CORE LOGIC
+-------------------------------------------------------
+
+Timeline Plus must support:
+
+1) MASTER TEMPLATE SYSTEM
+Reusable template of construction phases and steps.
+
+2) HOUSE-BASED TASK GENERATION
+When I create a house and select a template:
+→ The system clones all template steps into house-specific tasks.
+
+3) AUTOMATIC UNLOCK ENGINE
+Each step has dependencies.
+
+Statuses:
+- LOCKED
+- READY
+- IN_PROGRESS
+- DONE
+- BLOCKED
+- CANCELED
+
+Logic:
+• If no dependencies → READY
+• If dependencies exist → LOCKED
+• When a task becomes DONE:
+    → Evaluate dependent tasks
+    → If ALL dependencies DONE → set to READY
+    → Respect unlock_rule (ALL or ANY)
+• BLOCKED tasks never auto-unlock until manually changed
+
+4) INSPECTION RULE
+Steps marked as INSPECTION only count as DONE when approved.
+Inspections unlock downstream tasks.
+
+-------------------------------------------------------
+DATABASE EXTENSION
+-------------------------------------------------------
+
+Extend the existing database with these new tables:
+
+templates
+template_steps
+houses
+house_tasks
+task_events
+
+Follow this structure:
+
+templates:
+- id (uuid)
+- name
+- description
+- timestamps
+
+template_steps:
+- id
+- template_id
+- step_code (unique inside template)
+- phase
+- title
+- default_duration_days
+- step_type (WORK, INSPECTION, DELIVERY, MILESTONE)
+- trade
+- dependency_codes (array)
+- unlock_rule (ALL_DEPENDENCIES_DONE or ANY_DEPENDENCY_DONE)
+- notes
+- sort_order
+
+houses:
+- id
+- address
+- lot_or_job_id
+- county
+- start_date
+- status (ACTIVE, ON_HOLD, CLOSED)
+- notes
+
+house_tasks:
+- id
+- house_id
+- template_step_id
+- step_code
+- phase
+- title
+- step_type
+- trade
+- status
+- planned_start
+- planned_finish
+- actual_start
+- actual_finish
+- assigned_to
+- priority
+- notes
+- last_status_change_at
+
+task_events:
+- audit log of changes
+
+-------------------------------------------------------
+SCHEDULING LOGIC
+-------------------------------------------------------
+
+When a house is created:
+• Clone template steps
+• Calculate planned_start and planned_finish sequentially
+  based on start_date and duration
+• Respect dependency order
+• Keep scheduling simple (no complex CPM)
+
+Optional toggle per house:
+“Shift downstream tasks if delayed”
+
+-------------------------------------------------------
+UI INTEGRATION
+-------------------------------------------------------
+
+Add a new navigation section called:
+
+📅 Timeline Plus
+
+Inside Timeline Plus:
+
+1) Templates Manager (admin only)
+- Create template
+- Import via CSV or text
+- Define dependencies
+
+2) Houses
+- Create house
+- Select template
+- Show progress %
+- Filter by status
+
+3) House Detail
+- Grouped by phase
+- Show dependency tree
+- One-click status update
+- Show what each step unlocks
+
+4) DAILY VIEW (MOST IMPORTANT)
+
+This view must:
+• Be sorted by DATE
+• Show tasks across ALL houses
+• Grouped per day
+• Sorted by priority then house
+• Filterable by:
+   - date range
+   - county
+   - trade
+   - status (READY / IN_PROGRESS)
+
+-------------------------------------------------------
+PDF EXPORT
+-------------------------------------------------------
+
+From DAILY VIEW:
+
+Add “Export PDF” button.
+
+PDF requirements:
+• A4 layout
+• Minimal ink
+• Black text
+• Each day as header
+• Under each day:
+   House short name + Task title + Trade + [STATUS]
+
+Do not use emoji in PDF.
+Use tags like:
+[DONE]
+[READY]
+[IN_PROGRESS]
+
+-------------------------------------------------------
+VALIDATION RULES
+-------------------------------------------------------
+
+• Detect circular dependencies in templates
+• Validate dates
+• Prevent inconsistent unlock states
+• Provide meaningful error messages
+
+-------------------------------------------------------
+SEED DATA
+-------------------------------------------------------
+
+Include:
+• 1 template example (10 steps minimum)
+• At least 2 inspections
+• Proper dependency chain
+• 2 sample houses using the template
+
+-------------------------------------------------------
+IMPORTANT
+-------------------------------------------------------
+
+This must integrate cleanly with the existing app.
+Follow current styling, layout, and component structure.
+Do not break existing features.
+Add this as a modular feature.
+Ensure the dependency engine is stable and scalable.
+
+Deliver complete database migration, backend logic, UI pages, and PDF export functionality.
