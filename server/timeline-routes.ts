@@ -43,21 +43,15 @@ async function evaluateUnlocks(houseId: string) {
   const updates: { id: string; newStatus: string }[] = [];
 
   for (const task of tasks) {
-    if (task.status === 'BLOCKED' || task.status === 'DONE' || task.status === 'IN_PROGRESS' || task.status === 'CANCELED') continue;
+    if (task.status === 'DONE' || task.status === 'IN_PROGRESS' || task.status === 'CANCELED' || task.status === 'BLOCKED') continue;
 
     const deps = task.dependency_codes || [];
     if (deps.length === 0) {
-      if (task.status === 'LOCKED') {
-        updates.push({ id: task.id, newStatus: 'READY' });
-      }
       continue;
     }
 
     const depTasks = deps.map((code: string) => taskMap.get(code)).filter(Boolean);
     if (depTasks.length === 0) {
-      if (task.status === 'LOCKED') {
-        updates.push({ id: task.id, newStatus: 'READY' });
-      }
       continue;
     }
 
@@ -69,8 +63,8 @@ async function evaluateUnlocks(houseId: string) {
     }
 
     if (shouldUnlock && task.status === 'LOCKED') {
-      updates.push({ id: task.id, newStatus: 'READY' });
-    } else if (!shouldUnlock && task.status === 'READY') {
+      updates.push({ id: task.id, newStatus: 'PENDING' });
+    } else if (!shouldUnlock && (task.status === 'READY' || task.status === 'PENDING')) {
       updates.push({ id: task.id, newStatus: 'LOCKED' });
     }
   }
@@ -342,7 +336,7 @@ export function registerTimelineRoutes(app: Express) {
   app.put("/api/timeline/tasks/:id/status", async (req: Request, res: Response) => {
     try {
       const { status } = req.body;
-      const validStatuses = ['LOCKED', 'READY', 'IN_PROGRESS', 'DONE', 'BLOCKED', 'CANCELED'];
+      const validStatuses = ['LOCKED', 'READY', 'IN_PROGRESS', 'DONE', 'BLOCKED', 'CANCELED', 'PENDING'];
       if (!validStatuses.includes(status)) return res.status(400).json({ error: "Invalid status" });
 
       const { rows: tasks } = await pool.query(`SELECT * FROM house_tasks WHERE id = $1`, [req.params.id]);
@@ -375,7 +369,7 @@ export function registerTimelineRoutes(app: Express) {
         [req.params.id, task.house_id, oldStatus, status]
       );
 
-      if (status === 'DONE' || oldStatus === 'DONE') {
+      if (status === 'DONE' || oldStatus === 'DONE' || status === 'LOCKED' || oldStatus === 'LOCKED') {
         await evaluateUnlocks(task.house_id);
       }
 
