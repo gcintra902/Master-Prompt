@@ -1,38 +1,62 @@
-import React, { useState } from 'react';
-import { StyleSheet, Text, View, FlatList, Pressable, TextInput, Platform, Alert } from 'react-native';
+import React, { useState, useEffect, useCallback } from 'react';
+import { StyleSheet, Text, View, FlatList, Pressable, TextInput, Platform, Alert, ActivityIndicator, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import * as Haptics from 'expo-haptics';
+import { useQuery, useMutation } from '@tanstack/react-query';
 import Colors from '@/constants/colors';
-import { useApp, Property } from '@/lib/app-context';
+import { queryClient, apiRequest } from '@/lib/query-client';
 
-const STATUS_CONFIG = {
-  planning: { label: 'Planning', color: Colors.light.warning, bg: Colors.light.warningLight },
-  in_progress: { label: 'In Progress', color: Colors.light.accent, bg: Colors.light.accentLight },
-  completed: { label: 'Completed', color: Colors.light.success, bg: Colors.light.successLight },
+interface House {
+  id: string;
+  address: string;
+  lot_or_job_id: string;
+  county: string;
+  start_date: string;
+  status: string;
+  template_id: string;
+  template_name: string;
+  task_count: number;
+  done_count: number;
+  notes: string;
+}
+
+interface Template {
+  id: string;
+  name: string;
+  step_count: number;
+}
+
+const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
+  ACTIVE: { label: 'Active', color: Colors.light.accent, bg: Colors.light.accentLight },
+  ON_HOLD: { label: 'On Hold', color: Colors.light.warning, bg: Colors.light.warningLight },
+  CLOSED: { label: 'Closed', color: Colors.light.success, bg: Colors.light.successLight },
 };
 
-function PropertyCard({ property, onPress, onDelete }: { property: Property; onPress: () => void; onDelete: () => void }) {
-  const statusCfg = STATUS_CONFIG[property.status];
-  const eventCount = property.events.length;
-  const completedEvents = property.events.filter(e => e.status === 'completed').length;
-  const progress = eventCount > 0 ? Math.round((completedEvents / eventCount) * 100) : 0;
+function HouseCard({ house, onPress, onDelete }: { house: House; onPress: () => void; onDelete: () => void }) {
+  const statusCfg = STATUS_CONFIG[house.status] || STATUS_CONFIG.ACTIVE;
+  const totalTasks = parseInt(String(house.task_count)) || 0;
+  const doneTasks = parseInt(String(house.done_count)) || 0;
+  const progress = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
 
   return (
     <Pressable
       onPress={onPress}
       style={({ pressed }) => [styles.propertyCard, pressed && styles.propertyCardPressed]}
+      testID="house-card"
     >
       <View style={styles.propertyHeader}>
         <View style={styles.propertyIconContainer}>
           <Ionicons name="home-outline" size={20} color={Colors.light.accent} />
         </View>
         <View style={styles.propertyInfo}>
-          <Text style={styles.propertyName} numberOfLines={1}>{property.name}</Text>
-          <Text style={styles.propertyAddress} numberOfLines={1}>{property.address}</Text>
+          <Text style={styles.propertyName} numberOfLines={1}>{house.address}</Text>
+          <Text style={styles.propertyAddress} numberOfLines={1}>
+            {house.lot_or_job_id ? `${house.lot_or_job_id} | ` : ''}{house.county || 'No county'}
+          </Text>
         </View>
-        <Pressable onPress={onDelete} hitSlop={12} style={styles.deleteBtn}>
+        <Pressable onPress={onDelete} hitSlop={12} style={styles.deleteBtn} testID="delete-house-btn">
           <Ionicons name="trash-outline" size={16} color={Colors.light.textTertiary} />
         </Pressable>
       </View>
@@ -43,12 +67,17 @@ function PropertyCard({ property, onPress, onDelete }: { property: Property; onP
           <Text style={[styles.statusText, { color: statusCfg.color }]}>{statusCfg.label}</Text>
         </View>
         <View style={styles.eventCount}>
-          <Ionicons name="git-commit-outline" size={14} color={Colors.light.textTertiary} />
-          <Text style={styles.eventCountText}>{eventCount} events</Text>
+          <Ionicons name="construct-outline" size={14} color={Colors.light.textTertiary} />
+          <Text style={styles.eventCountText}>{totalTasks} tasks</Text>
         </View>
+        {house.template_name ? (
+          <View style={styles.templateBadge}>
+            <Text style={styles.templateBadgeText} numberOfLines={1}>{house.template_name}</Text>
+          </View>
+        ) : null}
       </View>
 
-      {eventCount > 0 ? (
+      {totalTasks > 0 ? (
         <View style={styles.miniProgress}>
           <View style={styles.miniProgressBar}>
             <View style={[styles.miniProgressFill, { width: `${progress}%` }]} />
@@ -62,34 +91,101 @@ function PropertyCard({ property, onPress, onDelete }: { property: Property; onP
 
 export default function TimelineListScreen() {
   const insets = useSafeAreaInsets();
-  const { properties, addProperty, removeProperty } = useApp();
   const [showAdd, setShowAdd] = useState(false);
-  const [newName, setNewName] = useState('');
   const [newAddress, setNewAddress] = useState('');
+  const [newLot, setNewLot] = useState('');
+  const [newCounty, setNewCounty] = useState('');
+  const [newStartDate, setNewStartDate] = useState('');
+  const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
+  const [showDailyView, setShowDailyView] = useState(false);
 
   const webTopInset = Platform.OS === 'web' ? 67 : 0;
 
-  const filteredProperties = searchQuery.trim()
-    ? properties.filter(p =>
-        p.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        p.address.toLowerCase().includes(searchQuery.toLowerCase())
+  const housesQuery = useQuery<House[]>({
+    queryKey: ['/api/timeline/houses'],
+  });
+
+  const templatesQuery = useQuery<Template[]>({
+    queryKey: ['/api/timeline/templates'],
+  });
+
+  useFocusEffect(
+    useCallback(() => {
+      queryClient.invalidateQueries({ queryKey: ['/api/timeline/houses'] });
+    }, [])
+  );
+
+  const seedMutation = useMutation({
+    mutationFn: async () => {
+      const res = await apiRequest('POST', '/api/timeline/seed');
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/timeline/houses'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/timeline/templates'] });
+    },
+  });
+
+  const createHouseMutation = useMutation({
+    mutationFn: async (data: { address: string; lot_or_job_id: string; county: string; start_date: string; template_id: string }) => {
+      const res = await apiRequest('POST', '/api/timeline/houses', data);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/timeline/houses'] });
+      setNewAddress('');
+      setNewLot('');
+      setNewCounty('');
+      setNewStartDate('');
+      setSelectedTemplateId('');
+      setShowAdd(false);
+    },
+  });
+
+  const deleteHouseMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiRequest('DELETE', `/api/timeline/houses/${id}`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/timeline/houses'] });
+    },
+  });
+
+  useEffect(() => {
+    if (templatesQuery.data && templatesQuery.data.length > 0 && !selectedTemplateId) {
+      setSelectedTemplateId(templatesQuery.data[0].id);
+    }
+  }, [templatesQuery.data, selectedTemplateId]);
+
+  const houses = housesQuery.data || [];
+  const templates = templatesQuery.data || [];
+
+  const filteredHouses = searchQuery.trim()
+    ? houses.filter(h =>
+        h.address.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        h.county?.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        h.lot_or_job_id?.toLowerCase().includes(searchQuery.toLowerCase())
       )
-    : properties;
+    : houses;
 
   const handleAdd = () => {
-    if (!newName.trim()) return;
+    if (!newAddress.trim() || !selectedTemplateId) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    addProperty(newName.trim(), newAddress.trim());
-    setNewName('');
-    setNewAddress('');
-    setShowAdd(false);
+    createHouseMutation.mutate({
+      address: newAddress.trim(),
+      lot_or_job_id: newLot.trim(),
+      county: newCounty.trim(),
+      start_date: newStartDate.trim() || new Date().toISOString().split('T')[0],
+      template_id: selectedTemplateId,
+    });
   };
 
-  const handleDelete = (property: Property) => {
+  const handleDelete = (house: House) => {
     Alert.alert(
       'Remove Property',
-      `Remove "${property.name}" and all its timeline events?`,
+      `Remove "${house.address}" and all its tasks?`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -97,26 +193,35 @@ export default function TimelineListScreen() {
           style: 'destructive',
           onPress: () => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-            removeProperty(property.id);
+            deleteHouseMutation.mutate(house.id);
           },
         },
       ]
     );
   };
 
-  const handlePropertyPress = (property: Property) => {
+  const handleHousePress = (house: House) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    router.push({ pathname: '/property/[id]', params: { id: property.id } });
+    router.push({ pathname: '/property/[id]', params: { id: house.id } });
   };
 
-  const planningCount = properties.filter(p => p.status === 'planning').length;
-  const inProgressCount = properties.filter(p => p.status === 'in_progress').length;
-  const completedCount = properties.filter(p => p.status === 'completed').length;
+  const activeCount = houses.filter(h => h.status === 'ACTIVE').length;
+  const onHoldCount = houses.filter(h => h.status === 'ON_HOLD').length;
+  const closedCount = houses.filter(h => h.status === 'CLOSED').length;
+
+  if (housesQuery.isLoading) {
+    return (
+      <View style={[styles.container, styles.loadingContainer]}>
+        <ActivityIndicator size="large" color={Colors.light.accent} />
+        <Text style={styles.loadingText}>Loading properties...</Text>
+      </View>
+    );
+  }
 
   return (
     <View style={styles.container}>
       <FlatList
-        data={filteredProperties}
+        data={filteredHouses}
         keyExtractor={item => item.id}
         contentContainerStyle={[
           styles.listContent,
@@ -128,61 +233,136 @@ export default function TimelineListScreen() {
             <View style={styles.header}>
               <View>
                 <Text style={styles.title}>Timeline</Text>
-                <Text style={styles.subtitle}>{properties.length} properties</Text>
+                <Text style={styles.subtitle}>{houses.length} properties</Text>
               </View>
-              <Pressable
-                onPress={() => { setShowAdd(!showAdd); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
-                style={styles.addButton}
-              >
-                <Ionicons name={showAdd ? 'close' : 'add'} size={22} color="#FFF" />
-              </Pressable>
+              <View style={styles.headerActions}>
+                <Pressable
+                  onPress={() => { router.push('/daily-view' as any); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
+                  style={styles.dailyViewBtn}
+                  testID="daily-view-btn"
+                >
+                  <Ionicons name="calendar-outline" size={20} color={Colors.light.accent} />
+                </Pressable>
+                <Pressable
+                  onPress={() => { setShowAdd(!showAdd); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
+                  style={styles.addButton}
+                  testID="add-property-btn"
+                >
+                  <Ionicons name={showAdd ? 'close' : 'add'} size={22} color="#FFF" />
+                </Pressable>
+              </View>
             </View>
 
             <View style={styles.statsRow}>
-              <View style={[styles.miniStat, { backgroundColor: Colors.light.warningLight }]}>
-                <Text style={[styles.miniStatValue, { color: Colors.light.warning }]}>{planningCount}</Text>
-                <Text style={styles.miniStatLabel}>Planning</Text>
-              </View>
               <View style={[styles.miniStat, { backgroundColor: Colors.light.accentLight }]}>
-                <Text style={[styles.miniStatValue, { color: Colors.light.accent }]}>{inProgressCount}</Text>
-                <Text style={styles.miniStatLabel}>In Progress</Text>
+                <Text style={[styles.miniStatValue, { color: Colors.light.accent }]}>{activeCount}</Text>
+                <Text style={styles.miniStatLabel}>Active</Text>
+              </View>
+              <View style={[styles.miniStat, { backgroundColor: Colors.light.warningLight }]}>
+                <Text style={[styles.miniStatValue, { color: Colors.light.warning }]}>{onHoldCount}</Text>
+                <Text style={styles.miniStatLabel}>On Hold</Text>
               </View>
               <View style={[styles.miniStat, { backgroundColor: Colors.light.successLight }]}>
-                <Text style={[styles.miniStatValue, { color: Colors.light.success }]}>{completedCount}</Text>
-                <Text style={styles.miniStatLabel}>Completed</Text>
+                <Text style={[styles.miniStatValue, { color: Colors.light.success }]}>{closedCount}</Text>
+                <Text style={styles.miniStatLabel}>Closed</Text>
               </View>
             </View>
+
+            {houses.length === 0 && !showAdd ? (
+              <Pressable
+                onPress={() => seedMutation.mutate()}
+                disabled={seedMutation.isPending}
+                style={styles.seedButton}
+                testID="seed-data-btn"
+              >
+                {seedMutation.isPending ? (
+                  <ActivityIndicator size="small" color="#FFF" />
+                ) : (
+                  <>
+                    <Ionicons name="sparkles-outline" size={18} color="#FFF" />
+                    <Text style={styles.seedButtonText}>Load Sample Data</Text>
+                  </>
+                )}
+              </Pressable>
+            ) : null}
 
             {showAdd ? (
               <View style={styles.addForm}>
                 <Text style={styles.addFormTitle}>Add New Property</Text>
                 <TextInput
                   style={styles.input}
-                  placeholder="Property name (e.g., Maple Heights Unit 12)"
-                  placeholderTextColor={Colors.light.textTertiary}
-                  value={newName}
-                  onChangeText={setNewName}
-                  autoFocus
-                />
-                <TextInput
-                  style={styles.input}
-                  placeholder="Address (e.g., 123 Main St, City)"
+                  placeholder="Street address"
                   placeholderTextColor={Colors.light.textTertiary}
                   value={newAddress}
                   onChangeText={setNewAddress}
+                  autoFocus
+                  testID="address-input"
                 />
+                <View style={styles.inputRow}>
+                  <TextInput
+                    style={[styles.input, styles.inputHalf]}
+                    placeholder="Lot/Job ID"
+                    placeholderTextColor={Colors.light.textTertiary}
+                    value={newLot}
+                    onChangeText={setNewLot}
+                  />
+                  <TextInput
+                    style={[styles.input, styles.inputHalf]}
+                    placeholder="County"
+                    placeholderTextColor={Colors.light.textTertiary}
+                    value={newCounty}
+                    onChangeText={setNewCounty}
+                  />
+                </View>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Start date (YYYY-MM-DD)"
+                  placeholderTextColor={Colors.light.textTertiary}
+                  value={newStartDate}
+                  onChangeText={setNewStartDate}
+                  keyboardType="numbers-and-punctuation"
+                />
+                {templates.length > 0 ? (
+                  <View style={styles.templatePicker}>
+                    <Text style={styles.templatePickerLabel}>Template</Text>
+                    {templates.map(t => (
+                      <Pressable
+                        key={t.id}
+                        onPress={() => setSelectedTemplateId(t.id)}
+                        style={[styles.templateOption, selectedTemplateId === t.id && styles.templateOptionSelected]}
+                      >
+                        <View style={[styles.radioOuter, selectedTemplateId === t.id && styles.radioOuterActive]}>
+                          {selectedTemplateId === t.id ? <View style={styles.radioInner} /> : null}
+                        </View>
+                        <View style={styles.templateOptionInfo}>
+                          <Text style={[styles.templateOptionText, selectedTemplateId === t.id && styles.templateOptionTextSelected]}>{t.name}</Text>
+                          <Text style={styles.templateStepCount}>{t.step_count} steps</Text>
+                        </View>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : (
+                  <Text style={styles.noTemplatesText}>No templates available. Load sample data first.</Text>
+                )}
                 <Pressable
                   onPress={handleAdd}
-                  disabled={!newName.trim()}
-                  style={[styles.addConfirmButton, !newName.trim() && styles.addConfirmDisabled]}
+                  disabled={!newAddress.trim() || !selectedTemplateId || createHouseMutation.isPending}
+                  style={[styles.addConfirmButton, (!newAddress.trim() || !selectedTemplateId) && styles.addConfirmDisabled]}
+                  testID="confirm-add-btn"
                 >
-                  <Ionicons name="add-circle" size={18} color="#FFF" />
-                  <Text style={styles.addConfirmText}>Add Property</Text>
+                  {createHouseMutation.isPending ? (
+                    <ActivityIndicator size="small" color="#FFF" />
+                  ) : (
+                    <>
+                      <Ionicons name="add-circle" size={18} color="#FFF" />
+                      <Text style={styles.addConfirmText}>Create Property</Text>
+                    </>
+                  )}
                 </Pressable>
               </View>
             ) : null}
 
-            {properties.length > 3 ? (
+            {houses.length > 3 ? (
               <View style={styles.searchContainer}>
                 <Ionicons name="search-outline" size={18} color={Colors.light.textTertiary} />
                 <TextInput
@@ -202,23 +382,25 @@ export default function TimelineListScreen() {
           </View>
         }
         renderItem={({ item }) => (
-          <PropertyCard
-            property={item}
-            onPress={() => handlePropertyPress(item)}
+          <HouseCard
+            house={item}
+            onPress={() => handleHousePress(item)}
             onDelete={() => handleDelete(item)}
           />
         )}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
         ListEmptyComponent={
-          <View style={styles.emptyState}>
-            <View style={styles.emptyIcon}>
-              <Ionicons name="home-outline" size={36} color={Colors.light.textTertiary} />
+          !showAdd ? (
+            <View style={styles.emptyState}>
+              <View style={styles.emptyIcon}>
+                <Ionicons name="home-outline" size={36} color={Colors.light.textTertiary} />
+              </View>
+              <Text style={styles.emptyTitle}>No Properties Yet</Text>
+              <Text style={styles.emptySubtitle}>
+                Add your first property or load sample data to get started with construction tracking
+              </Text>
             </View>
-            <Text style={styles.emptyTitle}>No Properties Yet</Text>
-            <Text style={styles.emptySubtitle}>
-              Add your first property to start tracking development timelines
-            </Text>
-          </View>
+          ) : null
         }
       />
     </View>
@@ -229,6 +411,16 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: Colors.light.background,
+  },
+  loadingContainer: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    gap: 12,
+  },
+  loadingText: {
+    fontSize: 14,
+    fontFamily: 'Inter_400Regular',
+    color: Colors.light.textSecondary,
   },
   listContent: {
     paddingHorizontal: 20,
@@ -252,6 +444,18 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_400Regular',
     color: Colors.light.textSecondary,
     marginTop: 4,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  dailyViewBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 12,
+    backgroundColor: Colors.light.accentLight,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   addButton: {
     width: 42,
@@ -281,6 +485,20 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_400Regular',
     color: Colors.light.textSecondary,
   },
+  seedButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: Colors.light.primary,
+    borderRadius: 12,
+    paddingVertical: 14,
+  },
+  seedButtonText: {
+    fontSize: 14,
+    fontFamily: 'Inter_600SemiBold',
+    color: '#FFF',
+  },
   addForm: {
     backgroundColor: Colors.light.surface,
     borderRadius: 14,
@@ -301,6 +519,78 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontFamily: 'Inter_400Regular',
     color: Colors.light.text,
+  },
+  inputRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  inputHalf: {
+    flex: 1,
+  },
+  templatePicker: {
+    gap: 8,
+  },
+  templatePickerLabel: {
+    fontSize: 13,
+    fontFamily: 'Inter_500Medium',
+    color: Colors.light.textSecondary,
+  },
+  templateOption: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    backgroundColor: Colors.light.borderLight,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'transparent',
+  },
+  templateOptionSelected: {
+    borderColor: Colors.light.accent,
+    backgroundColor: Colors.light.accentLight,
+  },
+  radioOuter: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    borderWidth: 2,
+    borderColor: Colors.light.textTertiary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  radioOuterActive: {
+    borderColor: Colors.light.accent,
+  },
+  radioInner: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: Colors.light.accent,
+  },
+  templateOptionInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  templateOptionText: {
+    fontSize: 14,
+    fontFamily: 'Inter_500Medium',
+    color: Colors.light.text,
+  },
+  templateOptionTextSelected: {
+    color: Colors.light.accent,
+    fontFamily: 'Inter_600SemiBold',
+  },
+  templateStepCount: {
+    fontSize: 11,
+    fontFamily: 'Inter_400Regular',
+    color: Colors.light.textSecondary,
+  },
+  noTemplatesText: {
+    fontSize: 13,
+    fontFamily: 'Inter_400Regular',
+    color: Colors.light.textTertiary,
+    textAlign: 'center',
+    paddingVertical: 8,
   },
   addConfirmButton: {
     flexDirection: 'row',
@@ -385,7 +675,8 @@ const styles = StyleSheet.create({
   propertyMeta: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 10,
+    flexWrap: 'wrap',
   },
   statusBadge: {
     flexDirection: 'row',
@@ -414,6 +705,18 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_400Regular',
     color: Colors.light.textTertiary,
   },
+  templateBadge: {
+    backgroundColor: Colors.light.borderLight,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 5,
+    maxWidth: 140,
+  },
+  templateBadgeText: {
+    fontSize: 10,
+    fontFamily: 'Inter_500Medium',
+    color: Colors.light.textSecondary,
+  },
   miniProgress: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -436,7 +739,7 @@ const styles = StyleSheet.create({
     fontFamily: 'Inter_500Medium',
     color: Colors.light.textSecondary,
     width: 32,
-    textAlign: 'right',
+    textAlign: 'right' as const,
   },
   separator: {
     height: 10,

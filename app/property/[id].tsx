@@ -1,123 +1,194 @@
-import React, { useState, useMemo } from 'react';
-import { StyleSheet, Text, View, FlatList, Pressable, TextInput, Platform, Alert, ScrollView } from 'react-native';
+import React, { useState, useMemo, useCallback } from 'react';
+import { StyleSheet, Text, View, FlatList, Pressable, Platform, Alert, ActivityIndicator, ScrollView } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useLocalSearchParams, router } from 'expo-router';
+import { useLocalSearchParams, router, useFocusEffect } from 'expo-router';
 import * as Haptics from 'expo-haptics';
+import { useQuery, useMutation } from '@tanstack/react-query';
 import Colors from '@/constants/colors';
-import { useApp, TimelineEvent, TimelineEventStatus, Property } from '@/lib/app-context';
+import { queryClient, apiRequest } from '@/lib/query-client';
 
-const EVENT_STATUS_CONFIG: Record<TimelineEventStatus, { label: string; color: string; bg: string; icon: keyof typeof Ionicons.glyphMap }> = {
-  pending: { label: 'Pending', color: Colors.light.textSecondary, bg: Colors.light.borderLight, icon: 'ellipse-outline' },
-  in_progress: { label: 'In Progress', color: Colors.light.accent, bg: Colors.light.accentLight, icon: 'time-outline' },
-  completed: { label: 'Completed', color: Colors.light.success, bg: Colors.light.successLight, icon: 'checkmark-circle' },
-  delayed: { label: 'Delayed', color: Colors.light.error, bg: Colors.light.errorLight, icon: 'alert-circle' },
+interface HouseTask {
+  id: string;
+  house_id: string;
+  step_code: string;
+  phase: string;
+  title: string;
+  step_type: string;
+  trade: string;
+  status: string;
+  dependency_codes: string[];
+  planned_start: string | null;
+  planned_finish: string | null;
+  actual_start: string | null;
+  actual_finish: string | null;
+  sort_order: number;
+  notes: string;
+}
+
+interface HouseDetail {
+  id: string;
+  address: string;
+  lot_or_job_id: string;
+  county: string;
+  start_date: string;
+  status: string;
+  template_name: string;
+  notes: string;
+  tasks: HouseTask[];
+}
+
+const TASK_STATUS_CONFIG: Record<string, { label: string; color: string; bg: string; icon: keyof typeof Ionicons.glyphMap }> = {
+  LOCKED: { label: 'Locked', color: '#94A3B8', bg: '#F1F5F9', icon: 'lock-closed' },
+  READY: { label: 'Ready', color: '#0EA5E9', bg: '#E0F2FE', icon: 'radio-button-off' },
+  IN_PROGRESS: { label: 'In Progress', color: '#F59E0B', bg: '#FEF3C7', icon: 'time' },
+  DONE: { label: 'Done', color: '#10B981', bg: '#D1FAE5', icon: 'checkmark-circle' },
+  BLOCKED: { label: 'Blocked', color: '#EF4444', bg: '#FEE2E2', icon: 'alert-circle' },
+  CANCELED: { label: 'Canceled', color: '#64748B', bg: '#F1F5F9', icon: 'close-circle' },
 };
 
-const CATEGORIES = [
-  'Permits & Approvals',
-  'Foundation',
-  'Framing',
-  'Plumbing',
-  'Electrical',
-  'HVAC',
-  'Roofing',
-  'Interior',
-  'Exterior',
-  'Landscaping',
-  'Inspection',
-  'Handover',
-  'Other',
-];
-
-const PROPERTY_STATUSES: Property['status'][] = ['planning', 'in_progress', 'completed'];
-const PROPERTY_STATUS_LABELS: Record<Property['status'], string> = {
-  planning: 'Planning',
-  in_progress: 'In Progress',
-  completed: 'Completed',
+const STEP_TYPE_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
+  WORK: 'construct',
+  INSPECTION: 'eye',
+  DELIVERY: 'cube',
+  MILESTONE: 'flag',
 };
 
-function TimelineEventItem({
-  event,
-  isLast,
-  onStatusChange,
-  onDelete,
-}: {
-  event: TimelineEvent;
-  isLast: boolean;
-  onStatusChange: (status: TimelineEventStatus) => void;
-  onDelete: () => void;
-}) {
-  const cfg = EVENT_STATUS_CONFIG[event.status];
-  const eventDate = new Date(event.date);
-  const formattedDate = eventDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
-  const isPast = eventDate < new Date();
+function TaskItem({ task, onStatusChange }: { task: HouseTask; onStatusChange: (newStatus: string) => void }) {
+  const cfg = TASK_STATUS_CONFIG[task.status] || TASK_STATUS_CONFIG.LOCKED;
+  const typeIcon = STEP_TYPE_ICONS[task.step_type] || 'construct';
 
-  const cycleStatus = () => {
-    const statuses: TimelineEventStatus[] = ['pending', 'in_progress', 'completed', 'delayed'];
-    const currentIdx = statuses.indexOf(event.status);
-    const nextStatus = statuses[(currentIdx + 1) % statuses.length];
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    onStatusChange(nextStatus);
+  const formatDate = (d: string | null) => {
+    if (!d) return '';
+    const date = new Date(d);
+    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  };
+
+  const getNextStatuses = (): string[] => {
+    switch (task.status) {
+      case 'READY': return ['IN_PROGRESS'];
+      case 'IN_PROGRESS': return ['DONE', 'BLOCKED'];
+      case 'BLOCKED': return ['IN_PROGRESS', 'READY'];
+      case 'DONE': return ['IN_PROGRESS'];
+      default: return [];
+    }
+  };
+
+  const nextStatuses = getNextStatuses();
+
+  const handlePress = () => {
+    if (nextStatuses.length === 0) return;
+    if (nextStatuses.length === 1) {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+      onStatusChange(nextStatuses[0]);
+    } else {
+      Alert.alert(
+        'Update Status',
+        `"${task.title}"`,
+        nextStatuses.map(s => ({
+          text: TASK_STATUS_CONFIG[s]?.label || s,
+          onPress: () => {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            onStatusChange(s);
+          },
+        })).concat([{ text: 'Cancel', onPress: () => {} }])
+      );
+    }
   };
 
   return (
-    <View style={styles.timelineItem}>
-      <View style={styles.timelineLine}>
-        <View style={[styles.timelineDot, { backgroundColor: cfg.color }]}>
-          <Ionicons name={cfg.icon} size={12} color="#FFF" />
+    <Pressable
+      onPress={handlePress}
+      style={({ pressed }) => [styles.taskCard, pressed && nextStatuses.length > 0 && styles.taskCardPressed]}
+      testID={`task-${task.step_code}`}
+    >
+      <View style={styles.taskTop}>
+        <View style={[styles.taskIcon, { backgroundColor: cfg.bg }]}>
+          <Ionicons name={typeIcon} size={16} color={cfg.color} />
         </View>
-        {!isLast ? <View style={styles.timelineConnector} /> : null}
-      </View>
-      <View style={[styles.timelineContent, isLast && styles.timelineContentLast]}>
-        <View style={styles.eventCard}>
-          <View style={styles.eventHeader}>
-            <View style={styles.eventTitleRow}>
-              <Text style={styles.eventTitle} numberOfLines={2}>{event.title}</Text>
-              <Pressable onPress={onDelete} hitSlop={10}>
-                <Ionicons name="close" size={16} color={Colors.light.textTertiary} />
-              </Pressable>
-            </View>
-            {event.description ? (
-              <Text style={styles.eventDescription} numberOfLines={3}>{event.description}</Text>
+        <View style={styles.taskInfo}>
+          <Text style={[styles.taskTitle, task.status === 'DONE' && styles.taskTitleDone]} numberOfLines={2}>{task.title}</Text>
+          <View style={styles.taskMeta}>
+            {task.trade ? (
+              <View style={styles.tradeBadge}>
+                <Text style={styles.tradeText}>{task.trade}</Text>
+              </View>
             ) : null}
-            <View style={styles.eventMeta}>
-              <View style={styles.eventDateRow}>
-                <Ionicons name="calendar-outline" size={12} color={Colors.light.textTertiary} />
-                <Text style={[styles.eventDate, isPast && event.status !== 'completed' && styles.eventDatePast]}>
-                  {formattedDate}
-                </Text>
+            {task.planned_start ? (
+              <View style={styles.dateRow}>
+                <Ionicons name="calendar-outline" size={11} color={Colors.light.textTertiary} />
+                <Text style={styles.dateText}>{formatDate(task.planned_start)}</Text>
+                {task.planned_finish && task.planned_finish !== task.planned_start ? (
+                  <Text style={styles.dateText}> - {formatDate(task.planned_finish)}</Text>
+                ) : null}
               </View>
-              <View style={[styles.categoryBadge]}>
-                <Text style={styles.categoryText}>{event.category}</Text>
-              </View>
-            </View>
+            ) : null}
           </View>
-          <Pressable onPress={cycleStatus} style={[styles.statusChip, { backgroundColor: cfg.bg }]}>
-            <Ionicons name={cfg.icon} size={13} color={cfg.color} />
-            <Text style={[styles.statusChipText, { color: cfg.color }]}>{cfg.label}</Text>
-          </Pressable>
+        </View>
+        <View style={[styles.statusChip, { backgroundColor: cfg.bg }]}>
+          <Ionicons name={cfg.icon} size={13} color={cfg.color} />
+          <Text style={[styles.statusChipText, { color: cfg.color }]}>{cfg.label}</Text>
         </View>
       </View>
-    </View>
+      {task.dependency_codes && task.dependency_codes.length > 0 ? (
+        <View style={styles.depRow}>
+          <Ionicons name="git-branch-outline" size={11} color={Colors.light.textTertiary} />
+          <Text style={styles.depText}>Depends on: {task.dependency_codes.join(', ')}</Text>
+        </View>
+      ) : null}
+    </Pressable>
   );
 }
 
 export default function PropertyDetailScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { getProperty, addTimelineEvent, updateTimelineEvent, removeTimelineEvent, updateProperty } = useApp();
-  const property = getProperty(id);
-
-  const [showAddEvent, setShowAddEvent] = useState(false);
-  const [eventTitle, setEventTitle] = useState('');
-  const [eventDesc, setEventDesc] = useState('');
-  const [eventDate, setEventDate] = useState('');
-  const [eventCategory, setEventCategory] = useState('Other');
+  const [selectedPhase, setSelectedPhase] = useState<string | null>(null);
 
   const webTopInset = Platform.OS === 'web' ? 67 : 0;
 
-  if (!property) {
+  const houseQuery = useQuery<HouseDetail>({
+    queryKey: ['/api/timeline/houses', id],
+  });
+
+  useFocusEffect(
+    useCallback(() => {
+      queryClient.invalidateQueries({ queryKey: ['/api/timeline/houses', id] });
+    }, [id])
+  );
+
+  const statusMutation = useMutation({
+    mutationFn: async ({ taskId, status }: { taskId: string; status: string }) => {
+      const res = await apiRequest('PUT', `/api/timeline/tasks/${taskId}/status`, { status });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/timeline/houses', id] });
+    },
+  });
+
+  const updateHouseMutation = useMutation({
+    mutationFn: async (data: { status?: string }) => {
+      const res = await apiRequest('PUT', `/api/timeline/houses/${id}`, data);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/timeline/houses', id] });
+      queryClient.invalidateQueries({ queryKey: ['/api/timeline/houses'] });
+    },
+  });
+
+  if (houseQuery.isLoading) {
+    return (
+      <View style={[styles.emptyContainer, { paddingTop: insets.top + webTopInset }]}>
+        <ActivityIndicator size="large" color={Colors.light.accent} />
+      </View>
+    );
+  }
+
+  const house = houseQuery.data;
+
+  if (!house) {
     return (
       <View style={[styles.emptyContainer, { paddingTop: insets.top + webTopInset }]}>
         <Text style={styles.emptyTitle}>Property not found</Text>
@@ -129,70 +200,71 @@ export default function PropertyDetailScreen() {
     );
   }
 
-  const sortedEvents = useMemo(() => {
-    return [...property.events].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-  }, [property.events]);
+  const tasks = house.tasks || [];
+  const phases = [...new Set(tasks.map(t => t.phase))];
+  const filteredTasks = selectedPhase ? tasks.filter(t => t.phase === selectedPhase) : tasks;
 
-  const completedEvents = property.events.filter(e => e.status === 'completed').length;
-  const totalEvents = property.events.length;
-  const progress = totalEvents > 0 ? Math.round((completedEvents / totalEvents) * 100) : 0;
+  const doneTasks = tasks.filter(t => t.status === 'DONE').length;
+  const totalTasks = tasks.length;
+  const progress = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
 
-  const handleAddEvent = () => {
-    if (!eventTitle.trim()) return;
+  const readyCount = tasks.filter(t => t.status === 'READY').length;
+  const inProgressCount = tasks.filter(t => t.status === 'IN_PROGRESS').length;
 
-    const dateToUse = eventDate.trim() || new Date().toISOString().split('T')[0];
+  const houseStatusConfig: Record<string, { label: string; color: string; bg: string }> = {
+    ACTIVE: { label: 'Active', color: Colors.light.accent, bg: Colors.light.accentLight },
+    ON_HOLD: { label: 'On Hold', color: Colors.light.warning, bg: Colors.light.warningLight },
+    CLOSED: { label: 'Closed', color: Colors.light.success, bg: Colors.light.successLight },
+  };
 
+  const houseStatusCfg = houseStatusConfig[house.status] || houseStatusConfig.ACTIVE;
+
+  const cycleHouseStatus = () => {
+    const statuses = ['ACTIVE', 'ON_HOLD', 'CLOSED'];
+    const idx = statuses.indexOf(house.status);
+    const next = statuses[(idx + 1) % statuses.length];
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    addTimelineEvent(property.id, {
-      title: eventTitle.trim(),
-      description: eventDesc.trim(),
-      date: dateToUse,
-      status: 'pending',
-      category: eventCategory,
+    updateHouseMutation.mutate({ status: next });
+  };
+
+  const handleStatusChange = (taskId: string, newStatus: string) => {
+    statusMutation.mutate({ taskId, status: newStatus });
+  };
+
+  const groupedByPhase = useMemo(() => {
+    const groups: { phase: string; tasks: HouseTask[] }[] = [];
+    const phaseMap = new Map<string, HouseTask[]>();
+    for (const task of filteredTasks) {
+      if (!phaseMap.has(task.phase)) phaseMap.set(task.phase, []);
+      phaseMap.get(task.phase)!.push(task);
+    }
+    phaseMap.forEach((phaseTasks, phase) => {
+      groups.push({ phase, tasks: phaseTasks });
     });
-    setEventTitle('');
-    setEventDesc('');
-    setEventDate('');
-    setEventCategory('Other');
-    setShowAddEvent(false);
-  };
+    return groups;
+  }, [filteredTasks]);
 
-  const handleDeleteEvent = (eventId: string) => {
-    Alert.alert('Remove Event', 'Remove this timeline event?', [
-      { text: 'Cancel', style: 'cancel' },
-      {
-        text: 'Remove',
-        style: 'destructive',
-        onPress: () => {
-          Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-          removeTimelineEvent(property.id, eventId);
-        },
-      },
-    ]);
+  const renderPhaseGroup = ({ item }: { item: { phase: string; tasks: HouseTask[] } }) => {
+    const phaseDone = item.tasks.filter(t => t.status === 'DONE').length;
+    const phaseTotal = item.tasks.length;
+    return (
+      <View style={styles.phaseSection}>
+        <View style={styles.phaseHeader}>
+          <Text style={styles.phaseTitle}>{item.phase}</Text>
+          <Text style={styles.phaseCount}>{phaseDone}/{phaseTotal}</Text>
+        </View>
+        {item.tasks.map(task => (
+          <TaskItem key={task.id} task={task} onStatusChange={(s) => handleStatusChange(task.id, s)} />
+        ))}
+      </View>
+    );
   };
-
-  const handleStatusChange = (eventId: string, status: TimelineEventStatus) => {
-    updateTimelineEvent(property.id, eventId, { status });
-  };
-
-  const cyclePropertyStatus = () => {
-    const currentIdx = PROPERTY_STATUSES.indexOf(property.status);
-    const nextStatus = PROPERTY_STATUSES[(currentIdx + 1) % PROPERTY_STATUSES.length];
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    updateProperty(property.id, { status: nextStatus });
-  };
-
-  const statusCfg = {
-    planning: { color: Colors.light.warning, bg: Colors.light.warningLight },
-    in_progress: { color: Colors.light.accent, bg: Colors.light.accentLight },
-    completed: { color: Colors.light.success, bg: Colors.light.successLight },
-  }[property.status];
 
   return (
     <View style={styles.container}>
       <FlatList
-        data={sortedEvents}
-        keyExtractor={item => item.id}
+        data={groupedByPhase}
+        keyExtractor={item => item.phase}
         contentContainerStyle={[
           styles.listContent,
           { paddingTop: insets.top + webTopInset + 16, paddingBottom: insets.bottom + 40 },
@@ -201,128 +273,81 @@ export default function PropertyDetailScreen() {
         ListHeaderComponent={
           <View style={styles.headerSection}>
             <View style={styles.navRow}>
-              <Pressable onPress={() => router.back()} style={styles.backButton}>
+              <Pressable onPress={() => router.back()} style={styles.backButton} testID="back-btn">
                 <Ionicons name="arrow-back" size={20} color={Colors.light.text} />
-              </Pressable>
-              <Pressable
-                onPress={() => { setShowAddEvent(!showAddEvent); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
-                style={styles.addEventBtn}
-              >
-                <Ionicons name={showAddEvent ? 'close' : 'add'} size={20} color="#FFF" />
               </Pressable>
             </View>
 
             <View style={styles.propertyDetail}>
-              <Text style={styles.propertyTitle}>{property.name}</Text>
-              {property.address ? (
-                <View style={styles.addressRow}>
-                  <Ionicons name="location-outline" size={14} color={Colors.light.textSecondary} />
-                  <Text style={styles.addressText}>{property.address}</Text>
-                </View>
-              ) : null}
-              <Pressable onPress={cyclePropertyStatus} style={[styles.propertyStatusBadge, { backgroundColor: statusCfg.bg }]}>
-                <View style={[styles.propertyStatusDot, { backgroundColor: statusCfg.color }]} />
-                <Text style={[styles.propertyStatusText, { color: statusCfg.color }]}>
-                  {PROPERTY_STATUS_LABELS[property.status]}
+              <Text style={styles.propertyTitle} numberOfLines={2}>{house.address}</Text>
+              <View style={styles.metaRow}>
+                {house.lot_or_job_id ? (
+                  <View style={styles.metaItem}>
+                    <Ionicons name="document-text-outline" size={13} color={Colors.light.textSecondary} />
+                    <Text style={styles.metaText}>{house.lot_or_job_id}</Text>
+                  </View>
+                ) : null}
+                {house.county ? (
+                  <View style={styles.metaItem}>
+                    <Ionicons name="location-outline" size={13} color={Colors.light.textSecondary} />
+                    <Text style={styles.metaText}>{house.county}</Text>
+                  </View>
+                ) : null}
+              </View>
+              <Pressable onPress={cycleHouseStatus} style={[styles.propertyStatusBadge, { backgroundColor: houseStatusCfg.bg }]}>
+                <View style={[styles.propertyStatusDot, { backgroundColor: houseStatusCfg.color }]} />
+                <Text style={[styles.propertyStatusText, { color: houseStatusCfg.color }]}>
+                  {houseStatusCfg.label}
                 </Text>
-                <Ionicons name="chevron-forward" size={12} color={statusCfg.color} />
+                <Ionicons name="chevron-forward" size={12} color={houseStatusCfg.color} />
               </Pressable>
             </View>
 
-            {totalEvents > 0 ? (
-              <View style={styles.progressCard}>
-                <View style={styles.progressHeader}>
-                  <Text style={styles.progressTitle}>Progress</Text>
-                  <Text style={styles.progressPercent}>{progress}%</Text>
-                </View>
-                <View style={styles.progressBar}>
-                  <View style={[styles.progressFill, { width: `${progress}%` }]} />
-                </View>
-                <Text style={styles.progressLabel}>{completedEvents} of {totalEvents} milestones completed</Text>
+            <View style={styles.progressCard}>
+              <View style={styles.progressHeader}>
+                <Text style={styles.progressTitle}>Progress</Text>
+                <Text style={styles.progressPercent}>{progress}%</Text>
               </View>
-            ) : null}
-
-            {showAddEvent ? (
-              <View style={styles.addEventForm}>
-                <Text style={styles.formTitle}>Add Timeline Event</Text>
-                <TextInput
-                  style={styles.formInput}
-                  placeholder="Event title (e.g., Foundation Pour)"
-                  placeholderTextColor={Colors.light.textTertiary}
-                  value={eventTitle}
-                  onChangeText={setEventTitle}
-                  autoFocus
-                />
-                <TextInput
-                  style={[styles.formInput, styles.formInputMulti]}
-                  placeholder="Description (optional)"
-                  placeholderTextColor={Colors.light.textTertiary}
-                  value={eventDesc}
-                  onChangeText={setEventDesc}
-                  multiline
-                  numberOfLines={3}
-                />
-                <TextInput
-                  style={styles.formInput}
-                  placeholder="Date (YYYY-MM-DD)"
-                  placeholderTextColor={Colors.light.textTertiary}
-                  value={eventDate}
-                  onChangeText={setEventDate}
-                  keyboardType="numbers-and-punctuation"
-                />
-                <Text style={styles.categoryLabel}>Category</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.categoryScroll}>
-                  <View style={styles.categoryRow}>
-                    {CATEGORIES.map(cat => (
-                      <Pressable
-                        key={cat}
-                        onPress={() => setEventCategory(cat)}
-                        style={[styles.categoryOption, eventCategory === cat && styles.categoryOptionSelected]}
-                      >
-                        <Text style={[styles.categoryOptionText, eventCategory === cat && styles.categoryOptionTextSelected]}>
-                          {cat}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </ScrollView>
-                <Pressable
-                  onPress={handleAddEvent}
-                  disabled={!eventTitle.trim()}
-                  style={[styles.addEventConfirm, !eventTitle.trim() && styles.addEventConfirmDisabled]}
-                >
-                  <Ionicons name="add-circle" size={18} color="#FFF" />
-                  <Text style={styles.addEventConfirmText}>Add Event</Text>
-                </Pressable>
+              <View style={styles.progressBar}>
+                <View style={[styles.progressFill, { width: `${progress}%` }]} />
               </View>
-            ) : null}
+              <View style={styles.progressStats}>
+                <Text style={styles.progressLabel}>{doneTasks}/{totalTasks} done</Text>
+                <View style={styles.progressMini}>
+                  <View style={[styles.miniDot, { backgroundColor: Colors.light.accent }]} />
+                  <Text style={styles.miniLabel}>{readyCount} ready</Text>
+                </View>
+                <View style={styles.progressMini}>
+                  <View style={[styles.miniDot, { backgroundColor: Colors.light.warning }]} />
+                  <Text style={styles.miniLabel}>{inProgressCount} active</Text>
+                </View>
+              </View>
+            </View>
 
-            {sortedEvents.length > 0 ? (
-              <Text style={styles.timelineTitle}>Timeline</Text>
+            {phases.length > 1 ? (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll}>
+                <View style={styles.filterRow}>
+                  <Pressable
+                    onPress={() => setSelectedPhase(null)}
+                    style={[styles.filterChip, !selectedPhase && styles.filterChipActive]}
+                  >
+                    <Text style={[styles.filterChipText, !selectedPhase && styles.filterChipTextActive]}>All</Text>
+                  </Pressable>
+                  {phases.map(p => (
+                    <Pressable
+                      key={p}
+                      onPress={() => setSelectedPhase(selectedPhase === p ? null : p)}
+                      style={[styles.filterChip, selectedPhase === p && styles.filterChipActive]}
+                    >
+                      <Text style={[styles.filterChipText, selectedPhase === p && styles.filterChipTextActive]}>{p}</Text>
+                    </Pressable>
+                  ))}
+                </View>
+              </ScrollView>
             ) : null}
           </View>
         }
-        renderItem={({ item, index }) => (
-          <TimelineEventItem
-            event={item}
-            isLast={index === sortedEvents.length - 1}
-            onStatusChange={(status) => handleStatusChange(item.id, status)}
-            onDelete={() => handleDeleteEvent(item.id)}
-          />
-        )}
-        ListEmptyComponent={
-          !showAddEvent ? (
-            <View style={styles.emptyTimeline}>
-              <View style={styles.emptyTimelineIcon}>
-                <Ionicons name="git-commit-outline" size={32} color={Colors.light.textTertiary} />
-              </View>
-              <Text style={styles.emptyTimelineTitle}>No Events Yet</Text>
-              <Text style={styles.emptyTimelineSubtitle}>
-                Tap the + button to add milestones and events to this property's timeline
-              </Text>
-            </View>
-          ) : null
-        }
+        renderItem={renderPhaseGroup}
       />
     </View>
   );
@@ -375,29 +400,26 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  addEventBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: Colors.light.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   propertyDetail: {
     gap: 8,
   },
   propertyTitle: {
-    fontSize: 24,
+    fontSize: 22,
     fontFamily: 'Inter_700Bold',
     color: Colors.light.text,
   },
-  addressRow: {
+  metaRow: {
+    flexDirection: 'row',
+    gap: 16,
+    flexWrap: 'wrap',
+  },
+  metaItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    gap: 5,
   },
-  addressText: {
-    fontSize: 14,
+  metaText: {
+    fontSize: 13,
     fontFamily: 'Inter_400Regular',
     color: Colors.light.textSecondary,
   },
@@ -409,7 +431,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
-    marginTop: 4,
+    marginTop: 2,
   },
   propertyStatusDot: {
     width: 7,
@@ -454,217 +476,164 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.light.accent,
     borderRadius: 3,
   },
+  progressStats: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
   progressLabel: {
     fontSize: 12,
-    fontFamily: 'Inter_400Regular',
-    color: Colors.light.textSecondary,
-  },
-  addEventForm: {
-    backgroundColor: Colors.light.surface,
-    borderRadius: 14,
-    padding: 16,
-    gap: 12,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-  },
-  formTitle: {
-    fontSize: 15,
-    fontFamily: 'Inter_600SemiBold',
-    color: Colors.light.text,
-  },
-  formInput: {
-    backgroundColor: Colors.light.borderLight,
-    borderRadius: 10,
-    padding: 14,
-    fontSize: 15,
-    fontFamily: 'Inter_400Regular',
-    color: Colors.light.text,
-  },
-  formInputMulti: {
-    minHeight: 60,
-    textAlignVertical: 'top',
-  },
-  categoryLabel: {
-    fontSize: 13,
     fontFamily: 'Inter_500Medium',
     color: Colors.light.textSecondary,
   },
-  categoryScroll: {
-    marginHorizontal: -16,
-    paddingHorizontal: 16,
+  progressMini: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
-  categoryRow: {
+  miniDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  miniLabel: {
+    fontSize: 11,
+    fontFamily: 'Inter_400Regular',
+    color: Colors.light.textTertiary,
+  },
+  filterScroll: {
+    marginHorizontal: -20,
+    paddingHorizontal: 20,
+  },
+  filterRow: {
     flexDirection: 'row',
     gap: 6,
-    paddingRight: 16,
+    paddingRight: 20,
   },
-  categoryOption: {
+  filterChip: {
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 8,
     backgroundColor: Colors.light.borderLight,
   },
-  categoryOptionSelected: {
+  filterChipActive: {
     backgroundColor: Colors.light.accentLight,
   },
-  categoryOptionText: {
+  filterChipText: {
     fontSize: 12,
     fontFamily: 'Inter_500Medium',
     color: Colors.light.textSecondary,
   },
-  categoryOptionTextSelected: {
+  filterChipTextActive: {
     color: Colors.light.accent,
-  },
-  addEventConfirm: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: Colors.light.accent,
-    borderRadius: 10,
-    paddingVertical: 13,
-  },
-  addEventConfirmDisabled: {
-    opacity: 0.5,
-  },
-  addEventConfirmText: {
-    fontSize: 14,
     fontFamily: 'Inter_600SemiBold',
-    color: '#FFF',
   },
-  timelineTitle: {
-    fontSize: 17,
+  phaseSection: {
+    gap: 8,
+    marginBottom: 20,
+  },
+  phaseHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 6,
+  },
+  phaseTitle: {
+    fontSize: 15,
     fontFamily: 'Inter_600SemiBold',
     color: Colors.light.text,
-    marginTop: 4,
   },
-  timelineItem: {
-    flexDirection: 'row',
+  phaseCount: {
+    fontSize: 12,
+    fontFamily: 'Inter_500Medium',
+    color: Colors.light.textTertiary,
   },
-  timelineLine: {
-    width: 30,
-    alignItems: 'center',
-  },
-  timelineDot: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 1,
-  },
-  timelineConnector: {
-    width: 2,
-    flex: 1,
-    backgroundColor: Colors.light.border,
-    marginTop: -2,
-  },
-  timelineContent: {
-    flex: 1,
-    paddingLeft: 12,
-    paddingBottom: 20,
-  },
-  timelineContentLast: {
-    paddingBottom: 8,
-  },
-  eventCard: {
+  taskCard: {
     backgroundColor: Colors.light.surface,
     borderRadius: 12,
     padding: 14,
     borderWidth: 1,
     borderColor: Colors.light.border,
-    gap: 10,
-  },
-  eventHeader: {
-    gap: 6,
-  },
-  eventTitleRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
     gap: 8,
   },
-  eventTitle: {
+  taskCardPressed: {
+    backgroundColor: Colors.light.borderLight,
+    transform: [{ scale: 0.99 }],
+  },
+  taskTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  taskIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  taskInfo: {
     flex: 1,
+    gap: 4,
+  },
+  taskTitle: {
     fontSize: 14,
     fontFamily: 'Inter_600SemiBold',
     color: Colors.light.text,
-    lineHeight: 20,
+    lineHeight: 19,
   },
-  eventDescription: {
-    fontSize: 12,
-    fontFamily: 'Inter_400Regular',
-    color: Colors.light.textSecondary,
-    lineHeight: 17,
-  },
-  eventMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 2,
-  },
-  eventDateRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  eventDate: {
-    fontSize: 11,
-    fontFamily: 'Inter_400Regular',
+  taskTitleDone: {
+    textDecorationLine: 'line-through',
     color: Colors.light.textTertiary,
   },
-  eventDatePast: {
-    color: Colors.light.error,
+  taskMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    flexWrap: 'wrap',
   },
-  categoryBadge: {
+  tradeBadge: {
     backgroundColor: Colors.light.borderLight,
-    paddingHorizontal: 7,
+    paddingHorizontal: 6,
     paddingVertical: 2,
-    borderRadius: 5,
+    borderRadius: 4,
   },
-  categoryText: {
+  tradeText: {
     fontSize: 10,
     fontFamily: 'Inter_500Medium',
     color: Colors.light.textSecondary,
   },
+  dateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  dateText: {
+    fontSize: 10,
+    fontFamily: 'Inter_400Regular',
+    color: Colors.light.textTertiary,
+  },
   statusChip: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
-    gap: 5,
-    paddingHorizontal: 9,
+    gap: 4,
+    paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 6,
   },
   statusChipText: {
-    fontSize: 11,
+    fontSize: 10,
     fontFamily: 'Inter_600SemiBold',
   },
-  emptyTimeline: {
+  depRow: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 40,
-    gap: 10,
+    gap: 5,
+    paddingLeft: 44,
   },
-  emptyTimelineIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: 16,
-    backgroundColor: Colors.light.borderLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 4,
-  },
-  emptyTimelineTitle: {
-    fontSize: 16,
-    fontFamily: 'Inter_600SemiBold',
-    color: Colors.light.text,
-  },
-  emptyTimelineSubtitle: {
-    fontSize: 13,
+  depText: {
+    fontSize: 10,
     fontFamily: 'Inter_400Regular',
-    color: Colors.light.textSecondary,
-    textAlign: 'center',
-    paddingHorizontal: 20,
-    lineHeight: 19,
+    color: Colors.light.textTertiary,
   },
 });
