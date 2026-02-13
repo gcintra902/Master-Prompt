@@ -263,7 +263,26 @@ export function registerTimelineRoutes(app: Express) {
       `, [req.params.id]);
       if (houses.length === 0) return res.status(404).json({ error: "House not found" });
       const { rows: tasks } = await pool.query(`SELECT * FROM house_tasks WHERE house_id = $1 ORDER BY sort_order, planned_start`, [req.params.id]);
-      res.json({ ...houses[0], tasks });
+      const { rows: phases } = await pool.query(`SELECT * FROM house_phases WHERE house_id = $1 ORDER BY phase_name`, [req.params.id]);
+      res.json({ ...houses[0], tasks, phases });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
+  app.put("/api/timeline/houses/:houseId/phases/:phaseName", async (req: Request, res: Response) => {
+    try {
+      const { houseId, phaseName } = req.params;
+      const { start_date, end_date } = req.body;
+      const { rows } = await pool.query(
+        `INSERT INTO house_phases (house_id, phase_name, start_date, end_date)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (house_id, phase_name)
+         DO UPDATE SET start_date = EXCLUDED.start_date, end_date = EXCLUDED.end_date
+         RETURNING *`,
+        [houseId, decodeURIComponent(phaseName), start_date || null, end_date || null]
+      );
+      res.json(rows[0]);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
