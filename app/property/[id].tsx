@@ -215,8 +215,9 @@ function TaskItem({ task, onStatusChange, allTasks }: { task: HouseTask; onStatu
 
 function PhaseDateEditor({ phase, phaseDate, houseId }: { phase: string; phaseDate?: PhaseDate; houseId: string }) {
   const [editing, setEditing] = useState(false);
-  const [startVal, setStartVal] = useState(phaseDate?.start_date || '');
-  const [endVal, setEndVal] = useState(phaseDate?.end_date || '');
+  const extractDateStr = (d: string | null | undefined) => d ? d.split('T')[0] : '';
+  const [startVal, setStartVal] = useState(extractDateStr(phaseDate?.start_date));
+  const [endVal, setEndVal] = useState(extractDateStr(phaseDate?.end_date));
 
   const mutation = useMutation({
     mutationFn: async (data: { start_date: string | null; end_date: string | null }) => {
@@ -231,8 +232,15 @@ function PhaseDateEditor({ phase, phaseDate, houseId }: { phase: string; phaseDa
 
   const formatDisplay = (d: string | null | undefined) => {
     if (!d) return null;
-    const date = new Date(d + 'T00:00:00');
+    const raw = d.includes('T') ? d : d + 'T00:00:00';
+    const date = new Date(raw);
+    if (isNaN(date.getTime())) return null;
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  };
+
+  const extractDate = (d: string | null | undefined) => {
+    if (!d) return '';
+    return d.split('T')[0];
   };
 
   const handleSave = () => {
@@ -282,7 +290,7 @@ function PhaseDateEditor({ phase, phaseDate, houseId }: { phase: string; phaseDa
           <Ionicons name="checkmark" size={18} color="#FFF" />
         </Pressable>
         <Pressable
-          onPress={() => { setEditing(false); setStartVal(phaseDate?.start_date || ''); setEndVal(phaseDate?.end_date || ''); }}
+          onPress={() => { setEditing(false); setStartVal(extractDateStr(phaseDate?.start_date)); setEndVal(extractDateStr(phaseDate?.end_date)); }}
           style={({ pressed }) => [styles.phaseDateCancelBtn, pressed && { opacity: 0.7 }]}
         >
           <Ionicons name="close" size={18} color="#94A3B8" />
@@ -353,6 +361,39 @@ export default function PropertyDetailScreen() {
     },
   });
 
+  const house = houseQuery.data;
+  const tasks = house?.tasks || [];
+  const phases = [...new Set(tasks.map(t => t.phase))];
+
+  const phaseDateMap = useMemo(() => {
+    const map = new Map<string, PhaseDate>();
+    if (house?.phases) {
+      for (const p of house.phases) {
+        map.set(p.phase_name, p);
+      }
+    }
+    return map;
+  }, [house?.phases]);
+
+  const groupedByPhase = useMemo(() => {
+    const groups: { phase: string; tasks: HouseTask[] }[] = [];
+    const phaseMap = new Map<string, HouseTask[]>();
+    const filtered = selectedPhase ? tasks.filter(t => t.phase === selectedPhase) : tasks;
+    const finalFiltered = statusFilter
+      ? statusFilter === 'PENDING'
+        ? filtered.filter(t => t.status === 'PENDING' || t.status === 'READY' || t.status === 'IN_PROGRESS')
+        : filtered.filter(t => t.status === statusFilter)
+      : filtered;
+    for (const task of finalFiltered) {
+      if (!phaseMap.has(task.phase)) phaseMap.set(task.phase, []);
+      phaseMap.get(task.phase)!.push(task);
+    }
+    phaseMap.forEach((phaseTasks, phase) => {
+      groups.push({ phase, tasks: phaseTasks });
+    });
+    return groups;
+  }, [tasks, selectedPhase, statusFilter]);
+
   if (houseQuery.isLoading) {
     return (
       <View style={[styles.emptyContainer, { paddingTop: insets.top + webTopInset }]}>
@@ -360,8 +401,6 @@ export default function PropertyDetailScreen() {
       </View>
     );
   }
-
-  const house = houseQuery.data;
 
   if (!house) {
     return (
@@ -373,17 +412,6 @@ export default function PropertyDetailScreen() {
         </Pressable>
       </View>
     );
-  }
-
-  const tasks = house.tasks || [];
-  const phases = [...new Set(tasks.map(t => t.phase))];
-  let filteredTasks = selectedPhase ? tasks.filter(t => t.phase === selectedPhase) : tasks;
-  if (statusFilter) {
-    if (statusFilter === 'PENDING') {
-      filteredTasks = filteredTasks.filter(t => t.status === 'PENDING' || t.status === 'READY' || t.status === 'IN_PROGRESS');
-    } else {
-      filteredTasks = filteredTasks.filter(t => t.status === statusFilter);
-    }
   }
 
   const doneTasks = tasks.filter(t => t.status === 'DONE').length;
@@ -411,29 +439,6 @@ export default function PropertyDetailScreen() {
   const handleStatusChange = (taskId: string, newStatus: string) => {
     statusMutation.mutate({ taskId, status: newStatus });
   };
-
-  const groupedByPhase = useMemo(() => {
-    const groups: { phase: string; tasks: HouseTask[] }[] = [];
-    const phaseMap = new Map<string, HouseTask[]>();
-    for (const task of filteredTasks) {
-      if (!phaseMap.has(task.phase)) phaseMap.set(task.phase, []);
-      phaseMap.get(task.phase)!.push(task);
-    }
-    phaseMap.forEach((phaseTasks, phase) => {
-      groups.push({ phase, tasks: phaseTasks });
-    });
-    return groups;
-  }, [filteredTasks]);
-
-  const phaseDateMap = useMemo(() => {
-    const map = new Map<string, PhaseDate>();
-    if (house?.phases) {
-      for (const p of house.phases) {
-        map.set(p.phase_name, p);
-      }
-    }
-    return map;
-  }, [house?.phases]);
 
   const renderPhaseGroup = ({ item }: { item: { phase: string; tasks: HouseTask[] } }) => {
     const phaseDone = item.tasks.filter(t => t.status === 'DONE').length;

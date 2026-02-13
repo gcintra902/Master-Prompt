@@ -280,7 +280,7 @@ export function registerTimelineRoutes(app: Express) {
          ON CONFLICT (house_id, phase_name)
          DO UPDATE SET start_date = EXCLUDED.start_date, end_date = EXCLUDED.end_date
          RETURNING *`,
-        [houseId, decodeURIComponent(phaseName), start_date || null, end_date || null]
+        [houseId, decodeURIComponent(phaseName as string), start_date || null, end_date || null]
       );
       res.json(rows[0]);
     } catch (e: any) {
