@@ -1,0 +1,273 @@
+You are working inside my EXISTING app.
+
+IMPORTANT:
+- DO NOT replace or overwrite my existing “Timeline” page.
+- Restore the “Timeline” page exactly as a BASIC feature (manual timelines per home, no dependency engine).
+- Add a SECOND feature/page called “Timeline Plus” which is the advanced version with templates, dependencies, daily view, and PDF export.
+
+========================================
+1) RESTORE BASIC “TIMELINE” (DO NOT CHANGE IT)
+========================================
+Bring back my original “Timeline” section as a simple/basic tool:
+- I can add homes/locations (address / lot)
+- For each home, I can manually create a timeline (simple list of entries with date + note/task)
+- No automatic unlocking, no templates required
+- Keep it minimal and fast (basic CRUD)
+- This page must remain available and unchanged going forward
+
+If you already overwrote it, revert the changes and restore it.
+
+========================================
+2) ADD NEW ADVANCED PAGE: “TIMELINE PLUS”
+========================================
+Create a NEW separate page/module called “Timeline Plus”.
+
+Timeline Plus is an advanced construction scheduling engine that:
+- lets me create a “Master Template” of phases/steps
+- generates a full schedule for a house from the template
+- automatically unlocks tasks based on dependencies
+- creates a DAILY schedule view (sorted by date, not by house)
+- exports the daily view to a clean A4 PDF
+
+Timeline Plus MUST be template-based and easily modifiable via UI:
+- I can edit steps, reorder them, change dependencies, durations, trade, step type
+- No hardcoding steps in code
+- I can create multiple templates (e.g., Single Family, Duplex, Different Counties)
+
+========================================
+3) DATA MODEL FOR TIMELINE PLUS (DB TABLES)
+========================================
+Extend DB with:
+
+templates
+- id (uuid)
+- name
+- description
+- created_at, updated_at
+
+template_steps
+- id (uuid)
+- template_id (fk)
+- step_code (text unique per template, auto-generated if missing)
+- phase (text)
+- title (text)
+- default_duration_days (number; allow 0.5)
+- step_type (enum: WORK, INSPECTION, DELIVERY, MILESTONE)
+- trade (text)
+- dependency_codes (array of step_code)
+- unlock_rule (enum: ALL_DEPENDENCIES_DONE, ANY_DEPENDENCY_DONE) default ALL
+- notes (text)
+- sort_order (number)
+
+houses
+- id (uuid)
+- address
+- lot_or_job_id
+- county
+- start_date
+- status (ACTIVE, ON_HOLD, CLOSED)
+- notes
+- created_at, updated_at
+
+house_tasks
+- id (uuid)
+- house_id (fk)
+- template_step_id (fk)
+- step_code
+- phase
+- title
+- step_type
+- trade
+- status (LOCKED, READY, IN_PROGRESS, DONE, BLOCKED, CANCELED)
+- planned_start, planned_finish
+- actual_start, actual_finish
+- assigned_to
+- priority (LOW, NORMAL, HIGH, CRITICAL)
+- notes
+- last_status_change_at
+
+task_events (audit log)
+- id
+- house_task_id
+- event_type (STATUS_CHANGE, DATE_CHANGE, NOTE, ASSIGNMENT)
+- from_value, to_value
+- created_at
+- created_by
+
+========================================
+4) AUTOMATIC UNLOCK ENGINE
+========================================
+Rules:
+- If a task has no dependencies => READY
+- Else => LOCKED
+
+When a task becomes DONE:
+- Find dependent tasks in same house by dependency_codes
+- If unlock_rule = ALL: unlock when ALL dependencies are DONE
+- If unlock_rule = ANY: unlock when ANY dependency is DONE
+- Change status LOCKED => READY automatically
+- Never auto-change tasks that are BLOCKED or CANCELED
+
+Inspection behavior:
+- INSPECTION tasks count as DONE only when approved (user marks DONE/APPROVED)
+- Inspections can unlock downstream steps
+
+Manual override:
+- User can set BLOCKED with reason; blocked tasks do not auto-unlock until unblocked
+
+========================================
+5) TIMELINE PLUS UI REQUIREMENTS
+========================================
+Add navigation entry: “Timeline Plus”
+
+Inside it:
+
+A) Templates Manager
+- Create/edit templates
+- Add/edit steps via UI table
+- Import steps via paste (CSV or plain text)
+- Dependency editor (select dependencies by step_code)
+- Detect and prevent circular dependencies (warn user)
+
+B) Houses (Timeline Plus houses)
+- Create house + select template + start date
+- Auto-generate house_tasks
+- Show progress % DONE
+- Filters: county, status
+
+C) House Detail (Timeline Plus)
+- Group by phase
+- Quick status update buttons
+- Show dependencies (“waiting on”) and “unlocks”
+- Filters: status, trade
+
+D) DAILY SCHEDULE VIEW (MOST IMPORTANT)
+- Grouped by date
+- Shows tasks across ALL houses
+- Sort within day: priority then house
+- Filters: date range, county, trade, status (READY/IN_PROGRESS)
+- Export PDF button
+
+========================================
+6) PDF EXPORT (A4)
+========================================
+Export Daily Schedule view for chosen range (default: next 7 days).
+PDF:
+- A4
+- minimal ink
+- black text
+- each day header, then bullet list:
+  House short + Task title + Trade + [STATUS]
+Do not use emoji in PDF. Use tags [DONE], [READY], [IN_PROGRESS], etc.
+
+========================================
+7) MASTER TEMPLATE STEPS (MUST INCLUDE ALL – NO MISSING PHASES)
+========================================
+Create a DEFAULT template preloaded with the following steps (in this order).
+These are the full phases/processes for the build. DO NOT omit any step.
+Make them editable in Templates Manager.
+
+1 Permit Box
+2 Pad Build
+3 Compact Test
+4 Portable Toilet
+5 Rail Pad
+6 Underground sewer Labor
+7 Underground electrical Labor
+8 Underground Plumbing Inspection
+9 Underground electrical Inspection
+10 Toho Sewer Tap Inspection
+11 County Sewer Tap Inspection
+12 CMU Purchase
+13 CMU Material Arrival
+14 CMU Installation
+15 Slab Labor
+16 Slab Inspection
+17 Slab Concrete Schedule
+18 Slab Pump Schedule
+19 Slab pouring
+20 Truss Purchase
+21 Lumber Purchase
+22 Windows/Exterior Doors Purchase
+23 Block Purchase
+24 Block Grading
+25 Block Arrival
+26 Block Labor
+27 Block Pick up
+28 Lintel Inspection
+29 Lintel Straps & J-bolts Purchase
+30 Lintel Straps & J-bolts Mark
+31 Lintel Concrete Schedule
+32 Lintel Pump Schedule
+33 Truss Arrival
+34 Lumber Arrival
+35 Framing Labor
+36 Windows/Exterior Doors Arrival
+37 Windows/Exterior Doors Labor
+38 Roofing Purchase
+39 Roofing Arrival
+40 Roofing Labor
+41 Roof Sheathing Inspection
+42 Wall Sheathing Inspection
+43 Roofing Paper Installation
+44 Roof Dry In Inspection
+45 Shingle Roofing Labor
+46 Rough Plumbing Labor
+47 Rough Electrical Labor
+48 Rough Mechanical Labor
+49 Rough Plumbing Inspection
+50 Rough Electrical Inspection
+51 Rough Mechanical Inspection
+52 Rough Framing Inspection
+53 Batt Insulation Labor
+54 Insulation Inspection
+55 Lathe Labor
+56 Lathe Inspection
+57 Stucco Labor
+58 Garage Door Installation
+59 Drywall Purchase
+60 Drywall Arrival
+61 Drywall Labor
+62 Drywall Repair
+63 Paint Interior & Exterior Labor
+64 HVAC Trim
+65 Electrical Trim
+66 Vinyl Purchase
+67 Vinyl Arrival
+68 Tile Purchase
+69 Tile Arrival
+70 Vinyl Labor
+71 Tile Labor
+72 Interior door and Baseboard Purchase
+73 Cabinets Measurement
+74 Cabinets Purchase
+75 Cabinets Arrival
+76 Cabinets Installation
+77 Countertop Measurement
+78 Countertop Purchase
+79 Countertop Installation
+80 Plumbing Trim
+81 House Number Installation
+82 Pre-Power Inspection
+83 Interior door and Baseboard Arrival
+84 Interior door and Baseboard Installation
+85 Driveway Preliminary Inspection
+86 Driveway Rail
+87 Pipe Purchase & Installation
+88 Driveway Pre Pour Inspection
+89 Driveway Concrete Schedule
+90 Driveway Pump Schedule
+91 Final Grading Service
+92 Final Grading Inspection
+93 Final Inspection
+
+Note: You may assign reasonable default step_type/trade (WORK/INSPECTION/DELIVERY), but keep everything editable in the Templates Manager.
+
+========================================
+8) IMPORTANT FINISHING REQUIREMENTS
+========================================
+- Timeline page (basic) and Timeline Plus (advanced) must coexist.
+- Timeline Plus must not overwrite Timeline.
+- Timeline Plus must be fully template-driven and modifiable from UI.
+- Add seed sample house(s) to demonstrate functionality.
+- Ensure daily schedule is date-ordered and exports correctly.
