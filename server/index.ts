@@ -1,6 +1,7 @@
 import express from "express";
 import type { Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
+import { getUserFromHeaders } from "./auth";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -22,14 +23,13 @@ function setupCors(app: express.Application) {
     }
 
     if (process.env.REPLIT_DOMAINS) {
-      process.env.REPLIT_DOMAINS.split(",").forEach((d) => {
+      process.env.REPLIT_DOMAINS.split(",").forEach((d: string) => {
         origins.add(`https://${d.trim()}`);
       });
     }
 
     const origin = req.header("origin");
 
-    // Allow localhost origins for Expo web development (any port)
     const isLocalhost =
       origin?.startsWith("http://localhost:") ||
       origin?.startsWith("http://127.0.0.1:");
@@ -67,7 +67,7 @@ function setupBodyParsing(app: express.Application) {
 function setupRequestLogging(app: express.Application) {
   app.use((req, res, next) => {
     const start = Date.now();
-    const path = req.path;
+    const reqPath = req.path;
     let capturedJsonResponse: Record<string, unknown> | undefined = undefined;
 
     const originalResJson = res.json;
@@ -77,11 +77,11 @@ function setupRequestLogging(app: express.Application) {
     };
 
     res.on("finish", () => {
-      if (!path.startsWith("/api")) return;
+      if (!reqPath.startsWith("/api")) return;
 
       const duration = Date.now() - start;
 
-      let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
+      let logLine = `${req.method} ${reqPath} ${res.statusCode} in ${duration}ms`;
       if (capturedJsonResponse) {
         logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
       }
@@ -95,17 +95,6 @@ function setupRequestLogging(app: express.Application) {
 
     next();
   });
-}
-
-function getAppName(): string {
-  try {
-    const appJsonPath = path.resolve(process.cwd(), "app.json");
-    const appJsonContent = fs.readFileSync(appJsonPath, "utf-8");
-    const appJson = JSON.parse(appJsonContent);
-    return appJson.expo?.name || "App Landing Page";
-  } catch {
-    return "App Landing Page";
-  }
 }
 
 function serveExpoManifest(platform: string, res: Response) {
@@ -130,69 +119,90 @@ function serveExpoManifest(platform: string, res: Response) {
   res.send(manifest);
 }
 
-function serveLandingPage({
-  req,
-  res,
-  landingPageTemplate,
-  appName,
-}: {
-  req: Request;
-  res: Response;
-  landingPageTemplate: string;
-  appName: string;
-}) {
-  const forwardedProto = req.header("x-forwarded-proto");
-  const protocol = forwardedProto || req.protocol || "https";
-  const forwardedHost = req.header("x-forwarded-host");
-  const host = forwardedHost || req.get("host");
-  const baseUrl = `${protocol}://${host}`;
-  const expsUrl = `${host}`;
-
-  log(`baseUrl`, baseUrl);
-  log(`expsUrl`, expsUrl);
-
-  const html = landingPageTemplate
-    .replace(/BASE_URL_PLACEHOLDER/g, baseUrl)
-    .replace(/EXPS_URL_PLACEHOLDER/g, expsUrl)
-    .replace(/APP_NAME_PLACEHOLDER/g, appName);
-
-  res.setHeader("Content-Type", "text/html; charset=utf-8");
-  res.status(200).send(html);
+function loadTemplate(name: string): string {
+  const templatePath = path.resolve(process.cwd(), "server", "templates", name);
+  return fs.readFileSync(templatePath, "utf-8");
 }
 
-function configureExpoAndLanding(app: express.Application) {
-  const templatePath = path.resolve(
-    process.cwd(),
-    "server",
-    "templates",
-    "landing-page.html",
-  );
-  const landingPageTemplate = fs.readFileSync(templatePath, "utf-8");
-  const appName = getAppName();
+function configureAuthAndRouting(app: express.Application) {
+  const expoLandingTemplate = loadTemplate("landing-page.html");
+  const appLandingTemplate = loadTemplate("app-landing.html");
+  const loginTemplate = loadTemplate("login.html");
 
-  log("Serving static Expo files with dynamic manifest routing");
+  app.get("/api/auth/user", (req: Request, res: Response) => {
+    const user = getUserFromHeaders(req);
+    if (!user) {
+      return res.status(401).json({ error: "Not authenticated" });
+    }
+    res.json(user);
+  });
+
+  app.get("/login", (req: Request, res: Response) => {
+    const user = getUserFromHeaders(req);
+    if (user) {
+      return res.redirect("/");
+    }
+    const returnTo = req.query.returnTo || "/";
+    const html = loginTemplate
+      .replace(/PAGE_TITLE_PLACEHOLDER/g, "Welcome back")
+      .replace(/PAGE_SUBTITLE_PLACEHOLDER/g, "Log in to access your execution plans")
+      .replace(/PAGE_LINK_PLACEHOLDER/g, `Don't have an account? <a href="/signup${returnTo !== '/' ? '?returnTo=' + encodeURIComponent(String(returnTo)) : ''}">Sign up</a>`);
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(html);
+  });
+
+  app.get("/signup", (req: Request, res: Response) => {
+    const user = getUserFromHeaders(req);
+    if (user) {
+      return res.redirect("/");
+    }
+    const returnTo = req.query.returnTo || "/";
+    const html = loginTemplate
+      .replace(/PAGE_TITLE_PLACEHOLDER/g, "Create your account")
+      .replace(/PAGE_SUBTITLE_PLACEHOLDER/g, "Get started with AI Executive Planner")
+      .replace(/PAGE_LINK_PLACEHOLDER/g, `Already have an account? <a href="/login${returnTo !== '/' ? '?returnTo=' + encodeURIComponent(String(returnTo)) : ''}">Log in</a>`);
+    res.setHeader("Content-Type", "text/html; charset=utf-8");
+    res.send(html);
+  });
+
+  app.get("/logout", (_req: Request, res: Response) => {
+    res.setHeader("Set-Cookie", "connect.sid=; Path=/; Expires=Thu, 01 Jan 1970 00:00:00 GMT");
+    res.redirect("/");
+  });
 
   app.use((req: Request, res: Response, next: NextFunction) => {
     if (req.path.startsWith("/api")) {
       return next();
     }
 
-    if (req.path !== "/" && req.path !== "/manifest") {
-      return next();
-    }
-
-    const platform = req.header("expo-platform");
-    if (platform && (platform === "ios" || platform === "android")) {
-      return serveExpoManifest(platform, res);
+    if (req.path === "/manifest" || req.path === "/") {
+      const platform = req.header("expo-platform");
+      if (platform && (platform === "ios" || platform === "android")) {
+        return serveExpoManifest(platform, res);
+      }
     }
 
     if (req.path === "/") {
-      return serveLandingPage({
-        req,
-        res,
-        landingPageTemplate,
-        appName,
-      });
+      const user = getUserFromHeaders(req);
+      if (user) {
+        const forwardedProto = req.header("x-forwarded-proto");
+        const protocol = forwardedProto || req.protocol || "https";
+        const forwardedHost = req.header("x-forwarded-host");
+        const host = forwardedHost || req.get("host");
+        const baseUrl = `${protocol}://${host}`;
+        const expsUrl = `${host}`;
+
+        const html = expoLandingTemplate
+          .replace(/BASE_URL_PLACEHOLDER/g, baseUrl)
+          .replace(/EXPS_URL_PLACEHOLDER/g, expsUrl)
+          .replace(/APP_NAME_PLACEHOLDER/g, "AI Executive Planner");
+
+        res.setHeader("Content-Type", "text/html; charset=utf-8");
+        return res.send(html);
+      }
+
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      return res.send(appLandingTemplate);
     }
 
     next();
@@ -201,7 +211,7 @@ function configureExpoAndLanding(app: express.Application) {
   app.use("/assets", express.static(path.resolve(process.cwd(), "assets")));
   app.use(express.static(path.resolve(process.cwd(), "static-build")));
 
-  log("Expo routing: Checking expo-platform header on / and /manifest");
+  log("Auth and routing configured");
 }
 
 function setupErrorHandler(app: express.Application) {
@@ -230,7 +240,7 @@ function setupErrorHandler(app: express.Application) {
   setupBodyParsing(app);
   setupRequestLogging(app);
 
-  configureExpoAndLanding(app);
+  configureAuthAndRouting(app);
 
   const server = await registerRoutes(app);
 
