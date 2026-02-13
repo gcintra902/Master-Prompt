@@ -1,0 +1,216 @@
+You are working inside my EXISTING app.
+
+CRITICAL RULES
+1) DO NOT overwrite, modify, or remove my existing BASIC “Timeline” page/feature. Restore it if it was replaced.
+2) Create/repair a SECOND page/module named “Timeline Plus”. Timeline Plus must be the advanced version.
+3) Timeline Plus must include ALL 93 processes/steps. In the current implementation you only loaded 3 steps — that is incorrect. Redo it.
+
+========================================================
+A) RESTORE BASIC “TIMELINE”
+========================================================
+Bring back my original “Timeline” as a SIMPLE manual tool:
+- I can add homes/locations
+- For each home I manually add timeline entries (date + text)
+- No templates, no dependency engine
+- Keep it basic CRUD
+
+Do not merge this with Timeline Plus. They must coexist.
+
+========================================================
+B) FIX / REDO “TIMELINE PLUS”
+========================================================
+Timeline Plus is the advanced construction scheduling engine:
+- Master Templates (phases + steps)
+- Create House (address/lot/county/start date) + choose template
+- Auto-generate House Tasks from template
+- Dependency unlocking engine (LOCKED → READY → IN_PROGRESS → DONE)
+- Daily Schedule view grouped by DATE across all houses
+- Export Daily Schedule to A4 PDF
+
+IMPORTANT: Timeline Plus must be TEMPLATE-DRIVEN and easy to modify from UI.
+NO hardcoding the 93 steps in code. Use template_steps table and UI editor/importer.
+
+========================================================
+C) REQUIREMENT: FULL TEMPLATE MUST LOAD ALL 93 STEPS
+========================================================
+Implement a robust “Template Importer” that can paste a numbered list and generate template_steps.
+
+The importer must:
+- Accept plain text with numbered lines (like “1 Permit Box”)
+- Create template_steps with sort_order matching the numbers
+- Auto-generate step_code from the number (e.g., STEP_001 … STEP_093)
+- Assign phase automatically using phase ranges (see below), BUT allow editing later
+- Create dependencies automatically as a default sequential chain:
+  - STEP_002 depends on STEP_001, STEP_003 depends on STEP_002, etc.
+- Mark INSPECTION items as step_type = INSPECTION (based on keywords “Inspection”)
+- Everything must be editable later in Templates Manager (dependencies, phase, durations, trade, type)
+
+After import, the template MUST show 93 steps, not 3.
+
+========================================================
+D) PHASE GROUPING (AUTO-ASSIGN FOR DEFAULT TEMPLATE)
+========================================================
+Auto-group the 93 steps into phases using these ranges (editable later):
+- Pre-Construction: 1–5
+- Underground / Utilities: 6–11
+- CMU / Slab Prep: 12–19
+- Truss/Lumber/Windows Purchases: 20–22
+- Block / Lintel: 23–32
+- Framing / Dry-In: 33–45
+- Roughs / Inspections: 46–52
+- Insulation / Lathe / Stucco: 53–57
+- Drywall: 58–62
+- Paint / Trim: 63–65
+- Flooring: 66–71
+- Interiors (Doors/Baseboards/Cabinets/Countertops/Plumbing Trim): 72–84
+- Driveway / Final Grading / Final: 85–93
+
+========================================================
+E) TEMPLATES MANAGER UI (ADMIN)
+========================================================
+Add a Templates Manager inside “Timeline Plus”:
+- List templates
+- Create new template
+- Import template from pasted text
+- Step table editor with:
+  - sort_order drag or numeric
+  - phase, title, duration, trade, step_type, notes
+  - dependencies editor (select step_codes)
+- Detect circular dependencies (warn and block save)
+
+========================================================
+F) HOUSE GENERATION + UNLOCK ENGINE
+========================================================
+When user creates a house and picks a template:
+- Clone all template_steps into house_tasks (all 93)
+- Steps with no deps → READY, otherwise LOCKED
+- When a task becomes DONE:
+  - evaluate dependent tasks
+  - unlock when dependencies satisfied (ALL default)
+- BLOCKED tasks do not auto-change
+- Inspection tasks count as DONE only when approved by user marking DONE
+
+========================================================
+G) DAILY VIEW + PDF
+========================================================
+Daily Schedule view:
+- grouped by DATE across all houses
+- sorted by priority then house
+- filters: date range, county, trade, status
+Export PDF:
+- A4, minimal ink, black text
+- day headers + bullet list
+- show house short + task + trade + [STATUS]
+No emoji in PDF.
+
+========================================================
+H) DEFAULT TEMPLATE (IMPORT THIS EXACT LIST)
+========================================================
+Create a default template called “Master Build Template (93 Steps)”.
+Import these 93 steps EXACTLY (no missing steps):
+
+1 Permit Box
+2 Pad Build
+3 Compact Test
+4 Portable Toilet
+5 Rail Pad
+6 Underground sewer Labor
+7 Underground electrical Labor
+8 Underground Plumbing Inspection
+9 Underground electrical Inspection
+10 Toho Sewer Tap Inspection
+11 County Sewer Tap Inspection
+12 CMU Purchase
+13 CMU Material Arrival
+14 CMU Installation
+15 Slab Labor
+16 Slab Inspection
+17 Slab Concrete Schedule
+18 Slab Pump Schedule
+19 Slab pouring
+20 Truss Purchase
+21 Lumber Purchase
+22 Windows/Exterior Doors Purchase
+23 Block Purchase
+24 Block Grading
+25 Block Arrival
+26 Block Labor
+27 Block Pick up
+28 Lintel Inspection
+29 Lintel Straps & J-bolts Purchase
+30 Lintel Straps & J-bolts Mark
+31 Lintel Concrete Schedule
+32 Lintel Pump Schedule
+33 Truss Arrival
+34 Lumber Arrival
+35 Framing Labor
+36 Windows/Exterior Doors Arrival
+37 Windows/Exterior Doors Labor
+38 Roofing Purchase
+39 Roofing Arrival
+40 Roofing Labor
+41 Roof Sheathing Inspection
+42 Wall Sheathing Inspection
+43 Roofing Paper Installation
+44 Roof Dry In Inspection
+45 Shingle Roofing Labor
+46 Rough Plumbing Labor
+47 Rough Electrical Labor
+48 Rough Mechanical Labor
+49 Rough Plumbing Inspection
+50 Rough Electrical Inspection
+51 Rough Mechanical Inspection
+52 Rough Framing Inspection
+53 Batt Insulation Labor
+54 Insulation Inspection
+55 Lathe Labor
+56 Lathe Inspection
+57 Stucco Labor
+58 Garage Door Installation
+59 Drywall Purchase
+60 Drywall Arrival
+61 Drywall Labor
+62 Drywall Repair
+63 Paint Interior & Exterior Labor
+64 HVAC Trim
+65 Electrical Trim
+66 Vinyl Purchase
+67 Vinyl Arrival
+68 Tile Purchase
+69 Tile Arrival
+70 Vinyl Labor
+71 Tile Labor
+72 Interior door and Baseboard Purchase
+73 Cabinets Measurement
+74 Cabinets Purchase
+75 Cabinets Arrival
+76 Cabinets Installation
+77 Countertop Measurement
+78 Countertop Purchase
+79 Countertop Installation
+80 Plumbing Trim
+81 House Number Installation
+82 Pre-Power Inspection
+83 Interior door and Baseboard Arrival
+84 Interior door and Baseboard Installation
+85 Driveway Preliminary Inspection
+86 Driveway Rail
+87 Pipe Purchase & Installation
+88 Driveway Pre Pour Inspection
+89 Driveway Concrete Schedule
+90 Driveway Pump Schedule
+91 Final Grading Service
+92 Final Grading Inspection
+93 Final Inspection
+
+========================================================
+I) ACCEPTANCE TEST
+========================================================
+After implementing:
+- The default template must show 93 steps.
+- When creating a house from that template, the house must create 93 house_tasks.
+- The UI must show progress “0/93” not “0/3”.
+- Phases must display with the auto-grouping ranges (editable).
+- The unlock chain must work: completing step 1 unlocks step 2, etc.
+
+Do not stop until these acceptance tests pass.

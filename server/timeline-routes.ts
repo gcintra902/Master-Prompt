@@ -612,6 +612,77 @@ body { font-family: Arial, Helvetica, sans-serif; font-size: 11pt; color: #000; 
     }
   });
 
+  // === TEMPLATE IMPORTER ===
+
+  function getPhaseForStep(stepNum: number): string {
+    if (stepNum >= 1 && stepNum <= 5) return 'Pre-Construction';
+    if (stepNum >= 6 && stepNum <= 11) return 'Underground / Utilities';
+    if (stepNum >= 12 && stepNum <= 19) return 'CMU / Slab Prep';
+    if (stepNum >= 20 && stepNum <= 22) return 'Truss/Lumber/Windows Purchases';
+    if (stepNum >= 23 && stepNum <= 32) return 'Block / Lintel';
+    if (stepNum >= 33 && stepNum <= 45) return 'Framing / Dry-In';
+    if (stepNum >= 46 && stepNum <= 52) return 'Roughs / Inspections';
+    if (stepNum >= 53 && stepNum <= 57) return 'Insulation / Lathe / Stucco';
+    if (stepNum >= 58 && stepNum <= 62) return 'Drywall';
+    if (stepNum >= 63 && stepNum <= 65) return 'Paint / Trim';
+    if (stepNum >= 66 && stepNum <= 71) return 'Flooring';
+    if (stepNum >= 72 && stepNum <= 84) return 'Interiors';
+    if (stepNum >= 85 && stepNum <= 93) return 'Driveway / Final Grading / Final';
+    return 'General';
+  }
+
+  function detectStepType(title: string): string {
+    const lower = title.toLowerCase();
+    if (lower.includes('inspection')) return 'INSPECTION';
+    if (lower.includes('purchase') || lower.includes('arrival')) return 'DELIVERY';
+    if (lower.includes('schedule')) return 'WORK';
+    return 'WORK';
+  }
+
+  app.post("/api/timeline/templates/import", async (req: Request, res: Response) => {
+    try {
+      const { name, text } = req.body;
+      if (!name) return res.status(400).json({ error: "Template name is required" });
+      if (!text) return res.status(400).json({ error: "Step text is required" });
+
+      const lines = text.split('\n').map((l: string) => l.trim()).filter((l: string) => l.length > 0);
+      const parsedSteps: { num: number; title: string }[] = [];
+      for (const line of lines) {
+        const match = line.match(/^(\d+)\s+(.+)$/);
+        if (match) {
+          parsedSteps.push({ num: parseInt(match[1]), title: match[2].trim() });
+        }
+      }
+
+      if (parsedSteps.length === 0) return res.status(400).json({ error: "No valid steps found. Format: '1 Step Title'" });
+
+      const { rows: templateRows } = await pool.query(
+        `INSERT INTO templates (name, description) VALUES ($1, $2) RETURNING *`,
+        [name, `Imported template with ${parsedSteps.length} steps`]
+      );
+      const templateId = templateRows[0].id;
+
+      for (let i = 0; i < parsedSteps.length; i++) {
+        const s = parsedSteps[i];
+        const stepCode = `STEP_${String(s.num).padStart(3, '0')}`;
+        const phase = getPhaseForStep(s.num);
+        const stepType = detectStepType(s.title);
+        const deps = i > 0 ? [`STEP_${String(parsedSteps[i - 1].num).padStart(3, '0')}`] : [];
+
+        await pool.query(
+          `INSERT INTO template_steps (template_id, step_code, phase, title, default_duration_days, step_type, trade, dependency_codes, unlock_rule, notes, sort_order)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          [templateId, stepCode, phase, s.title, 1, stepType, '', deps, 'ALL_DEPENDENCIES_DONE', '', s.num]
+        );
+      }
+
+      const { rows: steps } = await pool.query(`SELECT * FROM template_steps WHERE template_id = $1 ORDER BY sort_order`, [templateId]);
+      res.json({ ...templateRows[0], steps, step_count: steps.length });
+    } catch (e: any) {
+      res.status(500).json({ error: e.message });
+    }
+  });
+
   // === SEED DATA ===
 
   app.post("/api/timeline/seed", async (_req: Request, res: Response) => {
@@ -621,136 +692,130 @@ body { font-family: Arial, Helvetica, sans-serif; font-size: 11pt; color: #000; 
         return res.json({ message: "Seed data already exists" });
       }
 
+      const stepText = `1 Permit Box
+2 Pad Build
+3 Compact Test
+4 Portable Toilet
+5 Rail Pad
+6 Underground sewer Labor
+7 Underground electrical Labor
+8 Underground Plumbing Inspection
+9 Underground electrical Inspection
+10 Toho Sewer Tap Inspection
+11 County Sewer Tap Inspection
+12 CMU Purchase
+13 CMU Material Arrival
+14 CMU Installation
+15 Slab Labor
+16 Slab Inspection
+17 Slab Concrete Schedule
+18 Slab Pump Schedule
+19 Slab pouring
+20 Truss Purchase
+21 Lumber Purchase
+22 Windows/Exterior Doors Purchase
+23 Block Purchase
+24 Block Grading
+25 Block Arrival
+26 Block Labor
+27 Block Pick up
+28 Lintel Inspection
+29 Lintel Straps & J-bolts Purchase
+30 Lintel Straps & J-bolts Mark
+31 Lintel Concrete Schedule
+32 Lintel Pump Schedule
+33 Truss Arrival
+34 Lumber Arrival
+35 Framing Labor
+36 Windows/Exterior Doors Arrival
+37 Windows/Exterior Doors Labor
+38 Roofing Purchase
+39 Roofing Arrival
+40 Roofing Labor
+41 Roof Sheathing Inspection
+42 Wall Sheathing Inspection
+43 Roofing Paper Installation
+44 Roof Dry In Inspection
+45 Shingle Roofing Labor
+46 Rough Plumbing Labor
+47 Rough Electrical Labor
+48 Rough Mechanical Labor
+49 Rough Plumbing Inspection
+50 Rough Electrical Inspection
+51 Rough Mechanical Inspection
+52 Rough Framing Inspection
+53 Batt Insulation Labor
+54 Insulation Inspection
+55 Lathe Labor
+56 Lathe Inspection
+57 Stucco Labor
+58 Garage Door Installation
+59 Drywall Purchase
+60 Drywall Arrival
+61 Drywall Labor
+62 Drywall Repair
+63 Paint Interior & Exterior Labor
+64 HVAC Trim
+65 Electrical Trim
+66 Vinyl Purchase
+67 Vinyl Arrival
+68 Tile Purchase
+69 Tile Arrival
+70 Vinyl Labor
+71 Tile Labor
+72 Interior door and Baseboard Purchase
+73 Cabinets Measurement
+74 Cabinets Purchase
+75 Cabinets Arrival
+76 Cabinets Installation
+77 Countertop Measurement
+78 Countertop Purchase
+79 Countertop Installation
+80 Plumbing Trim
+81 House Number Installation
+82 Pre-Power Inspection
+83 Interior door and Baseboard Arrival
+84 Interior door and Baseboard Installation
+85 Driveway Preliminary Inspection
+86 Driveway Rail
+87 Pipe Purchase & Installation
+88 Driveway Pre Pour Inspection
+89 Driveway Concrete Schedule
+90 Driveway Pump Schedule
+91 Final Grading Service
+92 Final Grading Inspection
+93 Final Inspection`;
+
+      const lines = stepText.split('\n').map(l => l.trim()).filter(l => l.length > 0);
+      const parsedSteps: { num: number; title: string }[] = [];
+      for (const line of lines) {
+        const match = line.match(/^(\d+)\s+(.+)$/);
+        if (match) {
+          parsedSteps.push({ num: parseInt(match[1]), title: match[2].trim() });
+        }
+      }
+
       const { rows: templateRows } = await pool.query(
         `INSERT INTO templates (name, description) VALUES ($1, $2) RETURNING *`,
-        ['Standard Residential Build', 'Complete 93-step residential construction template from permits through final inspection']
+        ['Master Build Template (93 Steps)', 'Complete residential construction template covering all phases from permits through final inspection']
       );
       const templateId = templateRows[0].id;
 
-      const seedSteps: { code: string; phase: string; title: string; dur: number; type: string; trade: string; deps: string[] }[] = [
-        { code: 'PERMIT_BOX', phase: 'Pre-Construction', title: 'Permit Box', dur: 1, type: 'WORK', trade: 'Admin', deps: [] },
-        { code: 'PAD_BUILD', phase: 'Site Work', title: 'Pad Build', dur: 2, type: 'WORK', trade: 'Excavation', deps: ['PERMIT_BOX'] },
-        { code: 'COMPACT_TEST', phase: 'Site Work', title: 'Compact Test', dur: 1, type: 'INSPECTION', trade: 'Testing', deps: ['PAD_BUILD'] },
-        { code: 'PORTABLE_TOILET', phase: 'Site Work', title: 'Portable Toilet', dur: 0.5, type: 'DELIVERY', trade: 'General', deps: ['PERMIT_BOX'] },
-        { code: 'RAIL_PAD', phase: 'Site Work', title: 'Rail Pad', dur: 1, type: 'WORK', trade: 'Excavation', deps: ['COMPACT_TEST'] },
-        { code: 'UG_SEWER_LABOR', phase: 'Underground', title: 'Underground Sewer Labor', dur: 2, type: 'WORK', trade: 'Plumbing', deps: ['RAIL_PAD'] },
-        { code: 'UG_ELEC_LABOR', phase: 'Underground', title: 'Underground Electrical Labor', dur: 2, type: 'WORK', trade: 'Electrical', deps: ['RAIL_PAD'] },
-        { code: 'UG_PLUMB_INSP', phase: 'Underground', title: 'Underground Plumbing Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['UG_SEWER_LABOR'] },
-        { code: 'UG_ELEC_INSP', phase: 'Underground', title: 'Underground Electrical Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['UG_ELEC_LABOR'] },
-        { code: 'TOHO_SEWER_TAP', phase: 'Underground', title: 'Toho Sewer Tap Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['UG_PLUMB_INSP'] },
-        { code: 'COUNTY_SEWER_TAP', phase: 'Underground', title: 'County Sewer Tap Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['UG_PLUMB_INSP'] },
-        { code: 'CMU_PURCHASE', phase: 'Foundation', title: 'CMU Purchase', dur: 1, type: 'DELIVERY', trade: 'Purchasing', deps: ['COMPACT_TEST'] },
-        { code: 'CMU_ARRIVAL', phase: 'Foundation', title: 'CMU Material Arrival', dur: 2, type: 'DELIVERY', trade: 'Purchasing', deps: ['CMU_PURCHASE'] },
-        { code: 'CMU_INSTALL', phase: 'Foundation', title: 'CMU Installation', dur: 3, type: 'WORK', trade: 'Masonry', deps: ['CMU_ARRIVAL', 'UG_PLUMB_INSP', 'UG_ELEC_INSP'] },
-        { code: 'SLAB_LABOR', phase: 'Foundation', title: 'Slab Labor', dur: 2, type: 'WORK', trade: 'Concrete', deps: ['CMU_INSTALL'] },
-        { code: 'SLAB_INSP', phase: 'Foundation', title: 'Slab Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['SLAB_LABOR'] },
-        { code: 'SLAB_CONCRETE_SCHED', phase: 'Foundation', title: 'Slab Concrete Schedule', dur: 1, type: 'WORK', trade: 'Concrete', deps: ['SLAB_INSP'] },
-        { code: 'SLAB_PUMP_SCHED', phase: 'Foundation', title: 'Slab Pump Schedule', dur: 1, type: 'WORK', trade: 'Concrete', deps: ['SLAB_INSP'] },
-        { code: 'SLAB_POUR', phase: 'Foundation', title: 'Slab Pouring', dur: 1, type: 'WORK', trade: 'Concrete', deps: ['SLAB_CONCRETE_SCHED', 'SLAB_PUMP_SCHED'] },
-        { code: 'TRUSS_PURCHASE', phase: 'Framing', title: 'Truss Purchase', dur: 1, type: 'DELIVERY', trade: 'Purchasing', deps: ['SLAB_POUR'] },
-        { code: 'LUMBER_PURCHASE', phase: 'Framing', title: 'Lumber Purchase', dur: 1, type: 'DELIVERY', trade: 'Purchasing', deps: ['SLAB_POUR'] },
-        { code: 'WIN_DOOR_PURCHASE', phase: 'Framing', title: 'Windows/Exterior Doors Purchase', dur: 1, type: 'DELIVERY', trade: 'Purchasing', deps: ['SLAB_POUR'] },
-        { code: 'BLOCK_PURCHASE', phase: 'Block', title: 'Block Purchase', dur: 1, type: 'DELIVERY', trade: 'Purchasing', deps: ['SLAB_POUR'] },
-        { code: 'BLOCK_GRADING', phase: 'Block', title: 'Block Grading', dur: 1, type: 'WORK', trade: 'Masonry', deps: ['BLOCK_PURCHASE'] },
-        { code: 'BLOCK_ARRIVAL', phase: 'Block', title: 'Block Arrival', dur: 2, type: 'DELIVERY', trade: 'Purchasing', deps: ['BLOCK_GRADING'] },
-        { code: 'BLOCK_LABOR', phase: 'Block', title: 'Block Labor', dur: 3, type: 'WORK', trade: 'Masonry', deps: ['BLOCK_ARRIVAL'] },
-        { code: 'BLOCK_PICKUP', phase: 'Block', title: 'Block Pick Up', dur: 0.5, type: 'WORK', trade: 'Masonry', deps: ['BLOCK_LABOR'] },
-        { code: 'LINTEL_INSP', phase: 'Block', title: 'Lintel Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['BLOCK_LABOR'] },
-        { code: 'LINTEL_STRAPS_PURCHASE', phase: 'Block', title: 'Lintel Straps & J-bolts Purchase', dur: 1, type: 'DELIVERY', trade: 'Purchasing', deps: ['LINTEL_INSP'] },
-        { code: 'LINTEL_STRAPS_MARK', phase: 'Block', title: 'Lintel Straps & J-bolts Mark', dur: 1, type: 'WORK', trade: 'Masonry', deps: ['LINTEL_STRAPS_PURCHASE'] },
-        { code: 'LINTEL_CONCRETE_SCHED', phase: 'Block', title: 'Lintel Concrete Schedule', dur: 1, type: 'WORK', trade: 'Concrete', deps: ['LINTEL_STRAPS_MARK'] },
-        { code: 'LINTEL_PUMP_SCHED', phase: 'Block', title: 'Lintel Pump Schedule', dur: 1, type: 'WORK', trade: 'Concrete', deps: ['LINTEL_STRAPS_MARK'] },
-        { code: 'TRUSS_ARRIVAL', phase: 'Framing', title: 'Truss Arrival', dur: 5, type: 'DELIVERY', trade: 'Purchasing', deps: ['TRUSS_PURCHASE'] },
-        { code: 'LUMBER_ARRIVAL', phase: 'Framing', title: 'Lumber Arrival', dur: 3, type: 'DELIVERY', trade: 'Purchasing', deps: ['LUMBER_PURCHASE'] },
-        { code: 'FRAMING_LABOR', phase: 'Framing', title: 'Framing Labor', dur: 7, type: 'WORK', trade: 'Framing', deps: ['TRUSS_ARRIVAL', 'LUMBER_ARRIVAL', 'LINTEL_CONCRETE_SCHED'] },
-        { code: 'WIN_DOOR_ARRIVAL', phase: 'Framing', title: 'Windows/Exterior Doors Arrival', dur: 5, type: 'DELIVERY', trade: 'Purchasing', deps: ['WIN_DOOR_PURCHASE'] },
-        { code: 'WIN_DOOR_LABOR', phase: 'Framing', title: 'Windows/Exterior Doors Labor', dur: 2, type: 'WORK', trade: 'Framing', deps: ['WIN_DOOR_ARRIVAL', 'FRAMING_LABOR'] },
-        { code: 'ROOFING_PURCHASE', phase: 'Roofing', title: 'Roofing Purchase', dur: 1, type: 'DELIVERY', trade: 'Purchasing', deps: ['FRAMING_LABOR'] },
-        { code: 'ROOFING_ARRIVAL', phase: 'Roofing', title: 'Roofing Arrival', dur: 3, type: 'DELIVERY', trade: 'Purchasing', deps: ['ROOFING_PURCHASE'] },
-        { code: 'ROOFING_LABOR', phase: 'Roofing', title: 'Roofing Labor', dur: 3, type: 'WORK', trade: 'Roofing', deps: ['ROOFING_ARRIVAL'] },
-        { code: 'ROOF_SHEATHING_INSP', phase: 'Roofing', title: 'Roof Sheathing Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['ROOFING_LABOR'] },
-        { code: 'WALL_SHEATHING_INSP', phase: 'Roofing', title: 'Wall Sheathing Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['WIN_DOOR_LABOR'] },
-        { code: 'ROOFING_PAPER', phase: 'Roofing', title: 'Roofing Paper Installation', dur: 1, type: 'WORK', trade: 'Roofing', deps: ['ROOF_SHEATHING_INSP'] },
-        { code: 'ROOF_DRY_IN_INSP', phase: 'Roofing', title: 'Roof Dry In Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['ROOFING_PAPER'] },
-        { code: 'SHINGLE_LABOR', phase: 'Roofing', title: 'Shingle Roofing Labor', dur: 2, type: 'WORK', trade: 'Roofing', deps: ['ROOF_DRY_IN_INSP'] },
-        { code: 'ROUGH_PLUMB_LABOR', phase: 'Rough-Ins', title: 'Rough Plumbing Labor', dur: 3, type: 'WORK', trade: 'Plumbing', deps: ['ROOF_DRY_IN_INSP'] },
-        { code: 'ROUGH_ELEC_LABOR', phase: 'Rough-Ins', title: 'Rough Electrical Labor', dur: 3, type: 'WORK', trade: 'Electrical', deps: ['ROOF_DRY_IN_INSP'] },
-        { code: 'ROUGH_MECH_LABOR', phase: 'Rough-Ins', title: 'Rough Mechanical Labor', dur: 3, type: 'WORK', trade: 'HVAC', deps: ['ROOF_DRY_IN_INSP'] },
-        { code: 'ROUGH_PLUMB_INSP', phase: 'Rough-Ins', title: 'Rough Plumbing Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['ROUGH_PLUMB_LABOR'] },
-        { code: 'ROUGH_ELEC_INSP', phase: 'Rough-Ins', title: 'Rough Electrical Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['ROUGH_ELEC_LABOR'] },
-        { code: 'ROUGH_MECH_INSP', phase: 'Rough-Ins', title: 'Rough Mechanical Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['ROUGH_MECH_LABOR'] },
-        { code: 'ROUGH_FRAME_INSP', phase: 'Rough-Ins', title: 'Rough Framing Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['ROUGH_PLUMB_INSP', 'ROUGH_ELEC_INSP', 'ROUGH_MECH_INSP'] },
-        { code: 'BATT_INSULATION', phase: 'Insulation', title: 'Batt Insulation Labor', dur: 2, type: 'WORK', trade: 'Insulation', deps: ['ROUGH_FRAME_INSP'] },
-        { code: 'INSULATION_INSP', phase: 'Insulation', title: 'Insulation Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['BATT_INSULATION'] },
-        { code: 'LATHE_LABOR', phase: 'Exterior', title: 'Lathe Labor', dur: 2, type: 'WORK', trade: 'Stucco', deps: ['WALL_SHEATHING_INSP'] },
-        { code: 'LATHE_INSP', phase: 'Exterior', title: 'Lathe Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['LATHE_LABOR'] },
-        { code: 'STUCCO_LABOR', phase: 'Exterior', title: 'Stucco Labor', dur: 3, type: 'WORK', trade: 'Stucco', deps: ['LATHE_INSP'] },
-        { code: 'GARAGE_DOOR', phase: 'Exterior', title: 'Garage Door Installation', dur: 1, type: 'WORK', trade: 'Garage Door', deps: ['STUCCO_LABOR'] },
-        { code: 'DRYWALL_PURCHASE', phase: 'Drywall', title: 'Drywall Purchase', dur: 1, type: 'DELIVERY', trade: 'Purchasing', deps: ['INSULATION_INSP'] },
-        { code: 'DRYWALL_ARRIVAL', phase: 'Drywall', title: 'Drywall Arrival', dur: 2, type: 'DELIVERY', trade: 'Purchasing', deps: ['DRYWALL_PURCHASE'] },
-        { code: 'DRYWALL_LABOR', phase: 'Drywall', title: 'Drywall Labor', dur: 5, type: 'WORK', trade: 'Drywall', deps: ['DRYWALL_ARRIVAL'] },
-        { code: 'DRYWALL_REPAIR', phase: 'Drywall', title: 'Drywall Repair', dur: 1, type: 'WORK', trade: 'Drywall', deps: ['DRYWALL_LABOR'] },
-        { code: 'PAINT_LABOR', phase: 'Interior Finish', title: 'Paint Interior & Exterior Labor', dur: 4, type: 'WORK', trade: 'Painting', deps: ['DRYWALL_REPAIR'] },
-        { code: 'HVAC_TRIM', phase: 'Interior Finish', title: 'HVAC Trim', dur: 1, type: 'WORK', trade: 'HVAC', deps: ['PAINT_LABOR'] },
-        { code: 'ELEC_TRIM', phase: 'Interior Finish', title: 'Electrical Trim', dur: 1, type: 'WORK', trade: 'Electrical', deps: ['PAINT_LABOR'] },
-        { code: 'VINYL_PURCHASE', phase: 'Flooring', title: 'Vinyl Purchase', dur: 1, type: 'DELIVERY', trade: 'Purchasing', deps: ['PAINT_LABOR'] },
-        { code: 'VINYL_ARRIVAL', phase: 'Flooring', title: 'Vinyl Arrival', dur: 3, type: 'DELIVERY', trade: 'Purchasing', deps: ['VINYL_PURCHASE'] },
-        { code: 'TILE_PURCHASE', phase: 'Flooring', title: 'Tile Purchase', dur: 1, type: 'DELIVERY', trade: 'Purchasing', deps: ['PAINT_LABOR'] },
-        { code: 'TILE_ARRIVAL', phase: 'Flooring', title: 'Tile Arrival', dur: 3, type: 'DELIVERY', trade: 'Purchasing', deps: ['TILE_PURCHASE'] },
-        { code: 'VINYL_LABOR', phase: 'Flooring', title: 'Vinyl Labor', dur: 2, type: 'WORK', trade: 'Flooring', deps: ['VINYL_ARRIVAL'] },
-        { code: 'TILE_LABOR', phase: 'Flooring', title: 'Tile Labor', dur: 3, type: 'WORK', trade: 'Tile', deps: ['TILE_ARRIVAL'] },
-        { code: 'INT_DOOR_PURCHASE', phase: 'Trim & Doors', title: 'Interior Door and Baseboard Purchase', dur: 1, type: 'DELIVERY', trade: 'Purchasing', deps: ['PAINT_LABOR'] },
-        { code: 'CABINETS_MEASURE', phase: 'Cabinets', title: 'Cabinets Measurement', dur: 1, type: 'WORK', trade: 'Cabinets', deps: ['DRYWALL_LABOR'] },
-        { code: 'CABINETS_PURCHASE', phase: 'Cabinets', title: 'Cabinets Purchase', dur: 1, type: 'DELIVERY', trade: 'Purchasing', deps: ['CABINETS_MEASURE'] },
-        { code: 'CABINETS_ARRIVAL', phase: 'Cabinets', title: 'Cabinets Arrival', dur: 5, type: 'DELIVERY', trade: 'Purchasing', deps: ['CABINETS_PURCHASE'] },
-        { code: 'CABINETS_INSTALL', phase: 'Cabinets', title: 'Cabinets Installation', dur: 2, type: 'WORK', trade: 'Cabinets', deps: ['CABINETS_ARRIVAL', 'PAINT_LABOR'] },
-        { code: 'COUNTER_MEASURE', phase: 'Countertops', title: 'Countertop Measurement', dur: 1, type: 'WORK', trade: 'Countertops', deps: ['CABINETS_INSTALL'] },
-        { code: 'COUNTER_PURCHASE', phase: 'Countertops', title: 'Countertop Purchase', dur: 1, type: 'DELIVERY', trade: 'Purchasing', deps: ['COUNTER_MEASURE'] },
-        { code: 'COUNTER_INSTALL', phase: 'Countertops', title: 'Countertop Installation', dur: 1, type: 'WORK', trade: 'Countertops', deps: ['COUNTER_PURCHASE'] },
-        { code: 'PLUMB_TRIM', phase: 'Interior Finish', title: 'Plumbing Trim', dur: 1, type: 'WORK', trade: 'Plumbing', deps: ['COUNTER_INSTALL'] },
-        { code: 'HOUSE_NUMBER', phase: 'Interior Finish', title: 'House Number Installation', dur: 0.5, type: 'WORK', trade: 'General', deps: ['PAINT_LABOR'] },
-        { code: 'PRE_POWER_INSP', phase: 'Interior Finish', title: 'Pre-Power Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['ELEC_TRIM'] },
-        { code: 'INT_DOOR_ARRIVAL', phase: 'Trim & Doors', title: 'Interior Door and Baseboard Arrival', dur: 5, type: 'DELIVERY', trade: 'Purchasing', deps: ['INT_DOOR_PURCHASE'] },
-        { code: 'INT_DOOR_INSTALL', phase: 'Trim & Doors', title: 'Interior Door and Baseboard Installation', dur: 2, type: 'WORK', trade: 'Trim', deps: ['INT_DOOR_ARRIVAL'] },
-        { code: 'DRIVEWAY_PRELIM_INSP', phase: 'Driveway', title: 'Driveway Preliminary Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['STUCCO_LABOR'] },
-        { code: 'DRIVEWAY_RAIL', phase: 'Driveway', title: 'Driveway Rail', dur: 1, type: 'WORK', trade: 'Concrete', deps: ['DRIVEWAY_PRELIM_INSP'] },
-        { code: 'PIPE_PURCHASE_INSTALL', phase: 'Driveway', title: 'Pipe Purchase & Installation', dur: 1, type: 'WORK', trade: 'Plumbing', deps: ['DRIVEWAY_RAIL'] },
-        { code: 'DRIVEWAY_PRE_POUR_INSP', phase: 'Driveway', title: 'Driveway Pre Pour Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['PIPE_PURCHASE_INSTALL'] },
-        { code: 'DRIVEWAY_CONCRETE_SCHED', phase: 'Driveway', title: 'Driveway Concrete Schedule', dur: 1, type: 'WORK', trade: 'Concrete', deps: ['DRIVEWAY_PRE_POUR_INSP'] },
-        { code: 'DRIVEWAY_PUMP_SCHED', phase: 'Driveway', title: 'Driveway Pump Schedule', dur: 1, type: 'WORK', trade: 'Concrete', deps: ['DRIVEWAY_PRE_POUR_INSP'] },
-        { code: 'FINAL_GRADING', phase: 'Closeout', title: 'Final Grading Service', dur: 1, type: 'WORK', trade: 'Excavation', deps: ['DRIVEWAY_CONCRETE_SCHED'] },
-        { code: 'FINAL_GRADING_INSP', phase: 'Closeout', title: 'Final Grading Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['FINAL_GRADING'] },
-        { code: 'FINAL_INSP', phase: 'Closeout', title: 'Final Inspection', dur: 1, type: 'INSPECTION', trade: 'Inspector', deps: ['FINAL_GRADING_INSP', 'PLUMB_TRIM', 'INT_DOOR_INSTALL', 'VINYL_LABOR', 'TILE_LABOR', 'PRE_POWER_INSP', 'COUNTER_INSTALL'] },
-      ];
+      for (let i = 0; i < parsedSteps.length; i++) {
+        const s = parsedSteps[i];
+        const stepCode = `STEP_${String(s.num).padStart(3, '0')}`;
+        const phase = getPhaseForStep(s.num);
+        const stepType = detectStepType(s.title);
+        const deps = i > 0 ? [`STEP_${String(parsedSteps[i - 1].num).padStart(3, '0')}`] : [];
 
-      for (let i = 0; i < seedSteps.length; i++) {
-        const s = seedSteps[i];
         await pool.query(
-          `INSERT INTO template_steps (template_id, step_code, phase, title, default_duration_days, step_type, trade, dependency_codes, unlock_rule, sort_order)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-          [templateId, s.code, s.phase, s.title, s.dur, s.type, s.trade, s.deps, 'ALL_DEPENDENCIES_DONE', i + 1]
+          `INSERT INTO template_steps (template_id, step_code, phase, title, default_duration_days, step_type, trade, dependency_codes, unlock_rule, notes, sort_order)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+          [templateId, stepCode, phase, s.title, 1, stepType, '', deps, 'ALL_DEPENDENCIES_DONE', '', s.num]
         );
       }
 
-      const today = new Date();
-      const house1Start = new Date(today);
-      house1Start.setDate(house1Start.getDate() - 10);
-      const house2Start = new Date(today);
-      house2Start.setDate(house2Start.getDate() - 3);
-
-      const { rows: h1 } = await pool.query(
-        `INSERT INTO houses (address, lot_or_job_id, county, start_date, template_id, notes) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-        ['142 Oakwood Drive', 'LOT-001', 'Osceola County', house1Start.toISOString().split('T')[0], templateId, 'Phase 1 development - priority build']
-      );
-      await cloneTemplateToHouse(h1[0].id, templateId, house1Start.toISOString().split('T')[0]);
-
-      const { rows: h2 } = await pool.query(
-        `INSERT INTO houses (address, lot_or_job_id, county, start_date, template_id, notes) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-        ['89 Maple Court', 'LOT-002', 'Orange County', house2Start.toISOString().split('T')[0], templateId, 'Standard residential build']
-      );
-      await cloneTemplateToHouse(h2[0].id, templateId, house2Start.toISOString().split('T')[0]);
-
-      res.json({ message: "Seed data created successfully", templateId, houses: [h1[0].id, h2[0].id] });
+      res.json({ message: "Seed data created successfully", templateId, stepCount: parsedSteps.length });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
