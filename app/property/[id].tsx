@@ -217,7 +217,6 @@ function PhaseDateEditor({ phase, phaseDate, houseId }: { phase: string; phaseDa
   const [editing, setEditing] = useState(false);
   const extractDateStr = (d: string | null | undefined) => d ? d.split('T')[0] : '';
   const [startVal, setStartVal] = useState(extractDateStr(phaseDate?.start_date));
-  const [endVal, setEndVal] = useState(extractDateStr(phaseDate?.end_date));
 
   const mutation = useMutation({
     mutationFn: async (data: { start_date: string | null; end_date: string | null }) => {
@@ -238,27 +237,20 @@ function PhaseDateEditor({ phase, phaseDate, houseId }: { phase: string; phaseDa
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   };
 
-  const extractDate = (d: string | null | undefined) => {
-    if (!d) return '';
-    return d.split('T')[0];
-  };
-
   const handleSave = () => {
     const isValidDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(v + 'T00:00:00').getTime());
     mutation.mutate({
       start_date: isValidDate(startVal) ? startVal : null,
-      end_date: isValidDate(endVal) ? endVal : null,
+      end_date: null,
     });
   };
 
   const startDisplay = formatDisplay(phaseDate?.start_date);
-  const endDisplay = formatDisplay(phaseDate?.end_date);
-  const hasDates = startDisplay || endDisplay;
 
   if (editing) {
     return (
       <View style={styles.phaseDateEditRow}>
-        <View style={styles.phaseDateInputGroup}>
+        <View style={[styles.phaseDateInputGroup, { flex: 1 }]}>
           <Text style={styles.phaseDateInputLabel}>Start</Text>
           <TextInput
             style={styles.phaseDateInput}
@@ -270,18 +262,6 @@ function PhaseDateEditor({ phase, phaseDate, houseId }: { phase: string; phaseDa
             testID={`phase-start-input-${phase}`}
           />
         </View>
-        <View style={styles.phaseDateInputGroup}>
-          <Text style={styles.phaseDateInputLabel}>End</Text>
-          <TextInput
-            style={styles.phaseDateInput}
-            value={endVal}
-            onChangeText={setEndVal}
-            placeholder="YYYY-MM-DD"
-            placeholderTextColor="#CBD5E1"
-            maxLength={10}
-            testID={`phase-end-input-${phase}`}
-          />
-        </View>
         <Pressable
           onPress={handleSave}
           style={({ pressed }) => [styles.phaseDateSaveBtn, pressed && { opacity: 0.7 }]}
@@ -290,7 +270,7 @@ function PhaseDateEditor({ phase, phaseDate, houseId }: { phase: string; phaseDa
           <Ionicons name="checkmark" size={18} color="#FFF" />
         </Pressable>
         <Pressable
-          onPress={() => { setEditing(false); setStartVal(extractDateStr(phaseDate?.start_date)); setEndVal(extractDateStr(phaseDate?.end_date)); }}
+          onPress={() => { setEditing(false); setStartVal(extractDateStr(phaseDate?.start_date)); }}
           style={({ pressed }) => [styles.phaseDateCancelBtn, pressed && { opacity: 0.7 }]}
         >
           <Ionicons name="close" size={18} color="#94A3B8" />
@@ -305,17 +285,15 @@ function PhaseDateEditor({ phase, phaseDate, houseId }: { phase: string; phaseDa
       style={({ pressed }) => [styles.phaseDateDisplay, pressed && { opacity: 0.7 }]}
       testID={`phase-dates-${phase}`}
     >
-      {hasDates ? (
+      {startDisplay ? (
         <View style={styles.phaseDateRow}>
           <Ionicons name="calendar-outline" size={12} color={Colors.light.accent} />
-          <Text style={styles.phaseDateText}>
-            {startDisplay || '?'} — {endDisplay || '?'}
-          </Text>
+          <Text style={styles.phaseDateText}>Starts {startDisplay}</Text>
         </View>
       ) : (
         <View style={styles.phaseDateRow}>
           <Ionicons name="calendar-outline" size={12} color={Colors.light.textTertiary} />
-          <Text style={styles.phaseDatePlaceholder}>Add dates</Text>
+          <Text style={styles.phaseDatePlaceholder}>Add start date</Text>
         </View>
       )}
     </Pressable>
