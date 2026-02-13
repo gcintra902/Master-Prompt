@@ -54,9 +54,28 @@ const STEP_TYPE_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   MILESTONE: 'flag',
 };
 
+const ACTION_BUTTONS: Record<string, { targets: string[]; primary: string }> = {
+  READY: { targets: ['IN_PROGRESS', 'BLOCKED', 'DONE'], primary: 'IN_PROGRESS' },
+  IN_PROGRESS: { targets: ['DONE', 'BLOCKED', 'READY'], primary: 'DONE' },
+  BLOCKED: { targets: ['IN_PROGRESS', 'READY', 'CANCELED'], primary: 'IN_PROGRESS' },
+  DONE: { targets: ['IN_PROGRESS', 'READY'], primary: 'IN_PROGRESS' },
+  CANCELED: { targets: ['READY'], primary: 'READY' },
+  LOCKED: { targets: [], primary: '' },
+};
+
+const ACTION_LABELS: Record<string, { label: string; icon: keyof typeof Ionicons.glyphMap }> = {
+  IN_PROGRESS: { label: 'Start', icon: 'play' },
+  DONE: { label: 'Done', icon: 'checkmark' },
+  BLOCKED: { label: 'Block', icon: 'alert-circle' },
+  READY: { label: 'Ready', icon: 'radio-button-off' },
+  CANCELED: { label: 'Cancel', icon: 'close-circle' },
+};
+
 function TaskItem({ task, onStatusChange, allTasks }: { task: HouseTask; onStatusChange: (newStatus: string) => void; allTasks: HouseTask[] }) {
+  const [expanded, setExpanded] = useState(false);
   const cfg = TASK_STATUS_CONFIG[task.status] || TASK_STATUS_CONFIG.LOCKED;
   const typeIcon = STEP_TYPE_ICONS[task.step_type] || 'construct';
+  const actions = ACTION_BUTTONS[task.status] || ACTION_BUTTONS.LOCKED;
 
   const formatDate = (d: string | null) => {
     if (!d) return '';
@@ -64,45 +83,28 @@ function TaskItem({ task, onStatusChange, allTasks }: { task: HouseTask; onStatu
     return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   };
 
-  const getNextStatuses = (): string[] => {
-    switch (task.status) {
-      case 'READY': return ['IN_PROGRESS'];
-      case 'IN_PROGRESS': return ['DONE', 'BLOCKED'];
-      case 'BLOCKED': return ['IN_PROGRESS', 'READY'];
-      case 'DONE': return ['IN_PROGRESS'];
-      default: return [];
-    }
+  const handleAction = (targetStatus: string) => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    onStatusChange(targetStatus);
+    setExpanded(false);
   };
 
-  const nextStatuses = getNextStatuses();
-
-  const handlePress = () => {
-    if (nextStatuses.length === 0) return;
-    if (nextStatuses.length === 1) {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      onStatusChange(nextStatuses[0]);
-    } else {
-      Alert.alert(
-        'Update Status',
-        `"${task.title}"`,
-        nextStatuses.map(s => ({
-          text: TASK_STATUS_CONFIG[s]?.label || s,
-          onPress: () => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            onStatusChange(s);
-          },
-        })).concat([{ text: 'Cancel', onPress: () => {} }])
-      );
-    }
+  const handlePrimaryAction = () => {
+    if (!actions.primary) return;
+    handleAction(actions.primary);
   };
+
+  const isLocked = task.status === 'LOCKED';
 
   return (
-    <Pressable
-      onPress={handlePress}
-      style={({ pressed }) => [styles.taskCard, pressed && nextStatuses.length > 0 && styles.taskCardPressed]}
+    <View
+      style={[styles.taskCard, isLocked && styles.taskCardLocked]}
       testID={`task-${task.step_code}`}
     >
-      <View style={styles.taskTop}>
+      <Pressable
+        onPress={() => { if (!isLocked) setExpanded(!expanded); }}
+        style={({ pressed }) => [styles.taskTop, pressed && !isLocked && { opacity: 0.7 }]}
+      >
         <View style={[styles.taskIcon, { backgroundColor: cfg.bg }]}>
           <Ionicons name={typeIcon} size={16} color={cfg.color} />
         </View>
@@ -125,35 +127,83 @@ function TaskItem({ task, onStatusChange, allTasks }: { task: HouseTask; onStatu
             ) : null}
           </View>
         </View>
-        <View style={[styles.statusChip, { backgroundColor: cfg.bg }]}>
-          <Ionicons name={cfg.icon} size={13} color={cfg.color} />
-          <Text style={[styles.statusChipText, { color: cfg.color }]}>{cfg.label}</Text>
+        {actions.primary && !expanded ? (
+          <Pressable
+            onPress={(e) => { e.stopPropagation(); handlePrimaryAction(); }}
+            style={({ pressed }) => [styles.primaryActionBtn, { backgroundColor: TASK_STATUS_CONFIG[actions.primary]?.color || Colors.light.accent }, pressed && { opacity: 0.7, transform: [{ scale: 0.95 }] }]}
+            testID={`task-action-${task.step_code}`}
+          >
+            <Ionicons name={ACTION_LABELS[actions.primary]?.icon || 'play'} size={14} color="#FFF" />
+            <Text style={styles.primaryActionText}>{ACTION_LABELS[actions.primary]?.label}</Text>
+          </Pressable>
+        ) : (
+          <View style={[styles.statusChip, { backgroundColor: cfg.bg }]}>
+            <Ionicons name={cfg.icon} size={13} color={cfg.color} />
+            <Text style={[styles.statusChipText, { color: cfg.color }]}>{cfg.label}</Text>
+          </View>
+        )}
+      </Pressable>
+
+      {expanded && actions.targets.length > 0 ? (
+        <View style={styles.actionRow}>
+          {actions.targets.map(targetStatus => {
+            const targetCfg = TASK_STATUS_CONFIG[targetStatus];
+            const actionLabel = ACTION_LABELS[targetStatus];
+            if (!targetCfg || !actionLabel) return null;
+            const isPrimary = targetStatus === actions.primary;
+            return (
+              <Pressable
+                key={targetStatus}
+                onPress={() => handleAction(targetStatus)}
+                style={({ pressed }) => [
+                  styles.actionBtn,
+                  isPrimary ? { backgroundColor: targetCfg.color } : { backgroundColor: targetCfg.bg, borderWidth: 1, borderColor: targetCfg.color + '40' },
+                  pressed && { opacity: 0.7, transform: [{ scale: 0.96 }] },
+                ]}
+                testID={`task-set-${targetStatus.toLowerCase()}-${task.step_code}`}
+              >
+                <Ionicons name={actionLabel.icon} size={14} color={isPrimary ? '#FFF' : targetCfg.color} />
+                <Text style={[styles.actionBtnText, { color: isPrimary ? '#FFF' : targetCfg.color }]}>{actionLabel.label}</Text>
+              </Pressable>
+            );
+          })}
         </View>
-      </View>
-      {task.dependency_codes && task.dependency_codes.length > 0 ? (
+      ) : null}
+
+      {isLocked && task.dependency_codes && task.dependency_codes.length > 0 ? (
         <View style={styles.depRow}>
           <Ionicons name="lock-closed-outline" size={11} color={Colors.light.textTertiary} />
           <Text style={styles.depText}>
             Waiting on: {task.dependency_codes.map(code => {
               const depTask = allTasks.find(t => t.step_code === code);
-              return depTask ? depTask.title : code;
-            }).join(', ')}
+              if (!depTask) return code;
+              const depDone = depTask.status === 'DONE';
+              return depDone ? '' : depTask.title;
+            }).filter(Boolean).join(', ')}
+          </Text>
+        </View>
+      ) : null}
+      {!isLocked && task.dependency_codes && task.dependency_codes.length > 0 ? (
+        <View style={styles.depRow}>
+          <Ionicons name="checkmark-circle" size={11} color={Colors.light.success} />
+          <Text style={[styles.depText, { color: Colors.light.success }]}>
+            All dependencies complete
           </Text>
         </View>
       ) : null}
       {(() => {
         const unlocks = allTasks.filter(t => t.dependency_codes && t.dependency_codes.includes(task.step_code));
-        if (unlocks.length === 0) return null;
+        if (unlocks.length === 0 || task.status === 'DONE') return null;
         return (
           <View style={styles.depRow}>
-            <Ionicons name="lock-open-outline" size={11} color={Colors.light.success} />
-            <Text style={[styles.depText, { color: Colors.light.success }]}>
-              Unlocks: {unlocks.map(t => t.title).join(', ')}
+            <Ionicons name="lock-open-outline" size={11} color="#8B5CF6" />
+            <Text style={[styles.depText, { color: '#8B5CF6' }]}>
+              Completing this unlocks: {unlocks.map(t => t.title).join(', ')}
             </Text>
           </View>
         );
       })()}
-    </Pressable>
+    </View>
   );
 }
 
@@ -161,6 +211,7 @@ export default function PropertyDetailScreen() {
   const insets = useSafeAreaInsets();
   const { id } = useLocalSearchParams<{ id: string }>();
   const [selectedPhase, setSelectedPhase] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<string | null>(null);
 
   const webTopInset = Platform.OS === 'web' ? 67 : 0;
 
@@ -219,7 +270,14 @@ export default function PropertyDetailScreen() {
 
   const tasks = house.tasks || [];
   const phases = [...new Set(tasks.map(t => t.phase))];
-  const filteredTasks = selectedPhase ? tasks.filter(t => t.phase === selectedPhase) : tasks;
+  let filteredTasks = selectedPhase ? tasks.filter(t => t.phase === selectedPhase) : tasks;
+  if (statusFilter) {
+    if (statusFilter === 'ACTIONABLE') {
+      filteredTasks = filteredTasks.filter(t => t.status === 'READY' || t.status === 'IN_PROGRESS');
+    } else {
+      filteredTasks = filteredTasks.filter(t => t.status === statusFilter);
+    }
+  }
 
   const doneTasks = tasks.filter(t => t.status === 'DONE').length;
   const totalTasks = tasks.length;
@@ -341,6 +399,44 @@ export default function PropertyDetailScreen() {
               </View>
             </View>
 
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll}>
+              <View style={styles.filterRow}>
+                <Pressable
+                  onPress={() => setStatusFilter(null)}
+                  style={[styles.filterChip, !statusFilter && styles.filterChipActive]}
+                >
+                  <Text style={[styles.filterChipText, !statusFilter && styles.filterChipTextActive]}>All ({totalTasks})</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setStatusFilter(statusFilter === 'ACTIONABLE' ? null : 'ACTIONABLE')}
+                  style={[styles.filterChip, statusFilter === 'ACTIONABLE' && { backgroundColor: '#DBEAFE' }]}
+                >
+                  <Ionicons name="flash" size={12} color={statusFilter === 'ACTIONABLE' ? '#2563EB' : Colors.light.textTertiary} />
+                  <Text style={[styles.filterChipText, statusFilter === 'ACTIONABLE' && { color: '#2563EB', fontFamily: 'Inter_600SemiBold' as const }]}>
+                    To Do ({readyCount + inProgressCount})
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setStatusFilter(statusFilter === 'DONE' ? null : 'DONE')}
+                  style={[styles.filterChip, statusFilter === 'DONE' && { backgroundColor: '#D1FAE5' }]}
+                >
+                  <Ionicons name="checkmark-circle" size={12} color={statusFilter === 'DONE' ? '#10B981' : Colors.light.textTertiary} />
+                  <Text style={[styles.filterChipText, statusFilter === 'DONE' && { color: '#10B981', fontFamily: 'Inter_600SemiBold' as const }]}>
+                    Done ({doneTasks})
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setStatusFilter(statusFilter === 'BLOCKED' ? null : 'BLOCKED')}
+                  style={[styles.filterChip, statusFilter === 'BLOCKED' && { backgroundColor: '#FEE2E2' }]}
+                >
+                  <Ionicons name="alert-circle" size={12} color={statusFilter === 'BLOCKED' ? '#EF4444' : Colors.light.textTertiary} />
+                  <Text style={[styles.filterChipText, statusFilter === 'BLOCKED' && { color: '#EF4444', fontFamily: 'Inter_600SemiBold' as const }]}>
+                    Blocked
+                  </Text>
+                </Pressable>
+              </View>
+            </ScrollView>
+
             {phases.length > 1 ? (
               <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterScroll}>
                 <View style={styles.filterRow}>
@@ -348,7 +444,7 @@ export default function PropertyDetailScreen() {
                     onPress={() => setSelectedPhase(null)}
                     style={[styles.filterChip, !selectedPhase && styles.filterChipActive]}
                   >
-                    <Text style={[styles.filterChipText, !selectedPhase && styles.filterChipTextActive]}>All</Text>
+                    <Text style={[styles.filterChipText, !selectedPhase && styles.filterChipTextActive]}>All Phases</Text>
                   </Pressable>
                   {phases.map(p => (
                     <Pressable
@@ -528,6 +624,9 @@ const styles = StyleSheet.create({
     paddingRight: 20,
   },
   filterChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
     paddingHorizontal: 12,
     paddingVertical: 7,
     borderRadius: 8,
@@ -573,9 +672,43 @@ const styles = StyleSheet.create({
     borderColor: Colors.light.border,
     gap: 8,
   },
+  taskCardLocked: {
+    opacity: 0.55,
+  },
   taskCardPressed: {
     backgroundColor: Colors.light.borderLight,
     transform: [{ scale: 0.99 }],
+  },
+  primaryActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 8,
+  },
+  primaryActionText: {
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold' as const,
+    color: '#FFF',
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingTop: 4,
+  },
+  actionBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 5,
+    paddingVertical: 10,
+    borderRadius: 9,
+  },
+  actionBtnText: {
+    fontSize: 12,
+    fontFamily: 'Inter_600SemiBold' as const,
   },
   taskTop: {
     flexDirection: 'row',
