@@ -70,64 +70,70 @@ function HouseCard({ house, onPress, onDelete }: { house: House; onPress: () => 
   const progress = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
 
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.card, pressed && styles.cardPressed]} testID="house-card">
+    <View style={styles.card} testID="house-card">
       <View style={styles.cardHeader}>
-        <View style={styles.cardIconWrap}>
-          <Ionicons name="home-outline" size={18} color={Colors.light.accent} />
-        </View>
-        <View style={styles.cardInfo}>
-          <Text style={styles.cardName} numberOfLines={1}>{house.address}</Text>
-          <Text style={styles.cardSub} numberOfLines={1}>
-            {house.lot_or_job_id ? `${house.lot_or_job_id} | ` : ''}{house.county || 'No county'}
-          </Text>
-        </View>
-        <Pressable onPress={onDelete} hitSlop={12} style={styles.deleteBtn}>
-          <Ionicons name="trash-outline" size={16} color={Colors.light.textTertiary} />
+        <Pressable onPress={onPress} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }, pressed && { opacity: 0.7 }]}>
+          <View style={styles.cardIconWrap}>
+            <Ionicons name="home-outline" size={18} color={Colors.light.accent} />
+          </View>
+          <View style={styles.cardInfo}>
+            <Text style={styles.cardName} numberOfLines={1}>{house.address}</Text>
+            <Text style={styles.cardSub} numberOfLines={1}>
+              {house.lot_or_job_id ? `${house.lot_or_job_id} | ` : ''}{house.county || 'No county'}
+            </Text>
+          </View>
+        </Pressable>
+        <Pressable onPress={onDelete} hitSlop={12} style={styles.deleteBtn} testID="delete-house-btn">
+          <Ionicons name="trash-outline" size={18} color="#EF4444" />
         </Pressable>
       </View>
-      <View style={styles.cardMeta}>
-        <View style={[styles.statusBadge, { backgroundColor: statusCfg.bg }]}>
-          <View style={[styles.statusDot, { backgroundColor: statusCfg.color }]} />
-          <Text style={[styles.statusText, { color: statusCfg.color }]}>{statusCfg.label}</Text>
+      <Pressable onPress={onPress} style={({ pressed }) => [pressed && { opacity: 0.7 }]}>
+        <View style={styles.cardMeta}>
+          <View style={[styles.statusBadge, { backgroundColor: statusCfg.bg }]}>
+            <View style={[styles.statusDot, { backgroundColor: statusCfg.color }]} />
+            <Text style={[styles.statusText, { color: statusCfg.color }]}>{statusCfg.label}</Text>
+          </View>
+          <View style={styles.taskCountBadge}>
+            <Ionicons name="construct-outline" size={14} color={Colors.light.textTertiary} />
+            <Text style={styles.taskCountText}>{totalTasks} tasks</Text>
+          </View>
+          {house.template_name ? (
+            <View style={styles.templateBadge}>
+              <Text style={styles.templateBadgeText} numberOfLines={1}>{house.template_name}</Text>
+            </View>
+          ) : null}
         </View>
-        <View style={styles.taskCountBadge}>
-          <Ionicons name="construct-outline" size={14} color={Colors.light.textTertiary} />
-          <Text style={styles.taskCountText}>{totalTasks} tasks</Text>
-        </View>
-        {house.template_name ? (
-          <View style={styles.templateBadge}>
-            <Text style={styles.templateBadgeText} numberOfLines={1}>{house.template_name}</Text>
+        {totalTasks > 0 ? (
+          <View style={styles.progressRow}>
+            <View style={styles.progressBar}>
+              <View style={[styles.progressFill, { width: `${progress}%` }]} />
+            </View>
+            <Text style={styles.progressText}>{progress}%</Text>
           </View>
         ) : null}
-      </View>
-      {totalTasks > 0 ? (
-        <View style={styles.progressRow}>
-          <View style={styles.progressBar}>
-            <View style={[styles.progressFill, { width: `${progress}%` }]} />
-          </View>
-          <Text style={styles.progressText}>{progress}%</Text>
-        </View>
-      ) : null}
-    </Pressable>
+      </Pressable>
+    </View>
   );
 }
 
 function TemplateCard({ template, onPress, onDelete }: { template: Template; onPress: () => void; onDelete: () => void }) {
   return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}>
+    <View style={styles.card}>
       <View style={styles.cardHeader}>
-        <View style={[styles.cardIconWrap, { backgroundColor: '#F3E8FF' }]}>
-          <Ionicons name="document-text-outline" size={18} color="#8B5CF6" />
-        </View>
-        <View style={styles.cardInfo}>
-          <Text style={styles.cardName} numberOfLines={1}>{template.name}</Text>
-          <Text style={styles.cardSub}>{parseInt(String(template.step_count)) || 0} steps</Text>
-        </View>
-        <Pressable onPress={onDelete} hitSlop={12} style={styles.deleteBtn}>
-          <Ionicons name="trash-outline" size={16} color={Colors.light.textTertiary} />
+        <Pressable onPress={onPress} style={({ pressed }) => [{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1 }, pressed && { opacity: 0.7 }]}>
+          <View style={[styles.cardIconWrap, { backgroundColor: '#F3E8FF' }]}>
+            <Ionicons name="document-text-outline" size={18} color="#8B5CF6" />
+          </View>
+          <View style={styles.cardInfo}>
+            <Text style={styles.cardName} numberOfLines={1}>{template.name}</Text>
+            <Text style={styles.cardSub}>{parseInt(String(template.step_count)) || 0} steps</Text>
+          </View>
+        </Pressable>
+        <Pressable onPress={onDelete} hitSlop={12} style={styles.deleteBtn} testID="delete-template-btn">
+          <Ionicons name="trash-outline" size={18} color="#EF4444" />
         </Pressable>
       </View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -523,17 +529,29 @@ export default function TimelinePlusScreen() {
   };
 
   const handleDeleteHouse = (house: House) => {
-    Alert.alert('Remove Property', `Remove "${house.address}" and all its tasks?`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => deleteHouseMutation.mutate(house.id) },
-    ]);
+    if (Platform.OS === 'web') {
+      if (window.confirm(`Remove "${house.address}" and all its tasks?`)) {
+        deleteHouseMutation.mutate(house.id);
+      }
+    } else {
+      Alert.alert('Remove Property', `Remove "${house.address}" and all its tasks?`, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Remove', style: 'destructive', onPress: () => deleteHouseMutation.mutate(house.id) },
+      ]);
+    }
   };
 
   const handleDeleteTemplate = (template: Template) => {
-    Alert.alert('Delete Template', `Delete "${template.name}"?`, [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Delete', style: 'destructive', onPress: () => deleteTemplateMutation.mutate(template.id) },
-    ]);
+    if (Platform.OS === 'web') {
+      if (window.confirm(`Delete "${template.name}"?`)) {
+        deleteTemplateMutation.mutate(template.id);
+      }
+    } else {
+      Alert.alert('Delete Template', `Delete "${template.name}"?`, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: () => deleteTemplateMutation.mutate(template.id) },
+      ]);
+    }
   };
 
   const activeCount = houses.filter(h => h.status === 'ACTIVE').length;

@@ -227,6 +227,8 @@ export function registerTimelineRoutes(app: Express) {
 
   app.delete("/api/timeline/templates/:id", async (req: Request, res: Response) => {
     try {
+      await pool.query(`UPDATE house_tasks SET template_step_id = NULL WHERE template_step_id IN (SELECT id FROM template_steps WHERE template_id = $1)`, [req.params.id]);
+      await pool.query(`UPDATE houses SET template_id = NULL WHERE template_id = $1`, [req.params.id]);
       await pool.query(`DELETE FROM templates WHERE id = $1`, [req.params.id]);
       res.json({ success: true });
     } catch (e: any) {
