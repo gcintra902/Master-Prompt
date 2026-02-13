@@ -95,9 +95,6 @@ export default function PlanningScreen() {
             <Text style={styles.greeting}>Weekly Planning</Text>
             <Text style={styles.subtitle}>Fill in your goals for this week</Text>
           </View>
-          <Pressable onPress={logout} style={styles.logoutButton} hitSlop={8}>
-            <Ionicons name="log-out-outline" size={22} color={Colors.light.textSecondary} />
-          </Pressable>
         </View>
 
         <View style={styles.section}>

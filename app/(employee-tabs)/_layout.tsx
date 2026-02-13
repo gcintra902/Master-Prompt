@@ -1,8 +1,8 @@
 import { isLiquidGlassAvailable } from "expo-glass-effect";
-import { Tabs, router } from "expo-router";
+import { Tabs, router, Redirect } from "expo-router";
 import { NativeTabs, Icon, Label } from "expo-router/unstable-native-tabs";
 import { BlurView } from "expo-blur";
-import { Platform, StyleSheet, useColorScheme, View, Pressable, Alert } from "react-native";
+import { Platform, StyleSheet, useColorScheme, View, Pressable } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import Colors from "@/constants/colors";
@@ -13,26 +13,18 @@ function LogoutButton() {
   const { logout } = useApp();
 
   const handleLogout = () => {
-    Alert.alert(
-      "Log Out",
-      "Are you sure you want to log out?",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Log Out",
-          style: "destructive",
-          onPress: () => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-            logout();
-            router.replace("/");
-          },
-        },
-      ]
-    );
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    logout();
   };
 
   return (
-    <Pressable onPress={handleLogout} style={{ marginRight: 16 }} testID="logout-button">
+    <Pressable
+      onPress={handleLogout}
+      style={{ marginRight: 16, width: 44, height: 44, alignItems: "center", justifyContent: "center" }}
+      testID="logout-button"
+      accessibilityLabel="Log out"
+      accessibilityRole="button"
+    >
       <Ionicons name="log-out-outline" size={24} color={Colors.light.textSecondary} />
     </Pressable>
   );
@@ -119,6 +111,12 @@ function ClassicTabLayout() {
 }
 
 export default function EmployeeTabLayout() {
+  const { currentRole } = useApp();
+
+  if (!currentRole) {
+    return <Redirect href="/" />;
+  }
+
   if (isLiquidGlassAvailable()) {
     return <NativeTabLayout />;
   }

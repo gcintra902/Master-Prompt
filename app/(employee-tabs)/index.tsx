@@ -75,10 +75,6 @@ export default function TodayScreen() {
           </View>
           <Text style={styles.emptyTitle}>No Plan Available</Text>
           <Text style={styles.emptySubtitle}>Your team lead hasn't published this week's plan yet. Check back soon.</Text>
-          <Pressable onPress={logout} style={styles.logoutSmall}>
-            <Ionicons name="log-out-outline" size={18} color={Colors.light.textSecondary} />
-            <Text style={styles.logoutSmallText}>Switch Role</Text>
-          </Pressable>
         </View>
       </View>
     );
@@ -96,9 +92,6 @@ export default function TodayScreen() {
             <Text style={styles.greeting}>Hi, {memberName}</Text>
             <Text style={styles.dateText}>{dateStr}</Text>
           </View>
-          <Pressable onPress={logout} style={styles.logoutButton} hitSlop={8}>
-            <Ionicons name="log-out-outline" size={22} color={Colors.light.textSecondary} />
-          </Pressable>
         </View>
 
         {dailyMessage ? (
