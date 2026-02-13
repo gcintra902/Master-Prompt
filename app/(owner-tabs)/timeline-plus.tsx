@@ -141,10 +141,32 @@ function TemplateEditorModal({ templateId, visible, onClose }: { templateId: str
   const [stepDuration, setStepDuration] = useState('1');
   const [stepDeps, setStepDeps] = useState('');
   const [editingStep, setEditingStep] = useState<TemplateStep | null>(null);
+  const [editingName, setEditingName] = useState(false);
+  const [templateName, setTemplateName] = useState('');
+  const [templateDesc, setTemplateDesc] = useState('');
 
   const detailQuery = useQuery<TemplateDetail>({
     queryKey: ['/api/timeline/templates', templateId],
     enabled: !!templateId && visible,
+  });
+
+  React.useEffect(() => {
+    if (detailQuery.data) {
+      setTemplateName(detailQuery.data.name);
+      setTemplateDesc(detailQuery.data.description || '');
+    }
+  }, [detailQuery.data?.name, detailQuery.data?.description]);
+
+  const renameTemplateMutation = useMutation({
+    mutationFn: async (data: { name: string; description: string }) => {
+      const res = await apiRequest('PUT', `/api/timeline/templates/${templateId}`, data);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/timeline/templates', templateId] });
+      queryClient.invalidateQueries({ queryKey: ['/api/timeline/templates'] });
+      setEditingName(false);
+    },
   });
 
   const addStepMutation = useMutation({
@@ -252,14 +274,37 @@ function TemplateEditorModal({ templateId, visible, onClose }: { templateId: str
           <Pressable onPress={onClose} style={styles.modalCloseBtn}>
             <Ionicons name="close" size={22} color={Colors.light.text} />
           </Pressable>
-          <View style={styles.modalTitleWrap}>
+          <Pressable onPress={() => setEditingName(true)} style={styles.modalTitleWrap}>
             <Text style={styles.modalTitle} numberOfLines={1}>{template?.name || 'Template'}</Text>
-            <Text style={styles.modalSubtitle}>{steps.length} steps</Text>
-          </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+              <Text style={styles.modalSubtitle}>{steps.length} steps</Text>
+              <Ionicons name="pencil-outline" size={10} color={Colors.light.textTertiary} />
+            </View>
+          </Pressable>
           <Pressable onPress={() => { setEditingStep(null); setAddingStep(true); resetStepForm(); setAddingStep(true); }} style={styles.modalAddBtn}>
             <Ionicons name="add" size={20} color="#FFF" />
           </Pressable>
         </View>
+
+        {editingName ? (
+          <View style={styles.stepForm}>
+            <Text style={styles.stepFormTitle}>Edit Template</Text>
+            <TextInput style={styles.input} placeholder="Template name" placeholderTextColor={Colors.light.textTertiary} value={templateName} onChangeText={setTemplateName} autoFocus testID="template-name-input" />
+            <TextInput style={styles.input} placeholder="Description (optional)" placeholderTextColor={Colors.light.textTertiary} value={templateDesc} onChangeText={setTemplateDesc} />
+            <View style={styles.formActions}>
+              <Pressable onPress={() => { setEditingName(false); if (detailQuery.data) { setTemplateName(detailQuery.data.name); setTemplateDesc(detailQuery.data.description || ''); } }} style={styles.cancelFormBtn}>
+                <Text style={styles.cancelFormText}>Cancel</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => { if (templateName.trim()) renameTemplateMutation.mutate({ name: templateName.trim(), description: templateDesc.trim() }); }}
+                disabled={!templateName.trim() || renameTemplateMutation.isPending}
+                style={[styles.saveFormBtn, !templateName.trim() && { opacity: 0.5 }]}
+              >
+                <Text style={styles.saveFormText}>Save</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
 
         {(addingStep || editingStep) ? (
           <View style={styles.stepForm}>
