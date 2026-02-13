@@ -7,7 +7,7 @@ import * as Haptics from 'expo-haptics';
 import { useQuery } from '@tanstack/react-query';
 import Colors from '@/constants/colors';
 import { getApiUrl } from '@/lib/query-client';
-import { fetch } from 'expo/fetch';
+import * as Linking from 'expo-linking';
 
 interface DailyTask {
   id: string;
@@ -122,9 +122,17 @@ export default function DailyViewScreen() {
   const handleExport = async () => {
     setExporting(true);
     try {
+      const pdfParams = new URLSearchParams();
+      if (startDate) pdfParams.set('start_date', startDate);
+      if (endDate) pdfParams.set('end_date', endDate);
+      if (tradeFilter) pdfParams.set('trade', tradeFilter);
+      if (statusFilter) pdfParams.set('status', statusFilter);
+      const pdfUrl = `${getApiUrl()}/api/timeline/daily/pdf?${pdfParams.toString()}`;
+      await Linking.openURL(pdfUrl);
+    } catch (e) {
+      console.error('Export error:', e);
       let exportText = `DAILY SCHEDULE - ${startDate} to ${endDate}\n`;
       exportText += `${'='.repeat(50)}\n\n`;
-
       for (const dateKey of dateKeys) {
         exportText += `${formatDateHeader(dateKey)}\n`;
         exportText += `${'-'.repeat(30)}\n`;
@@ -135,13 +143,7 @@ export default function DailyViewScreen() {
           exportText += `\n`;
         }
       }
-
-      await Share.share({
-        message: exportText,
-        title: `Daily Schedule ${startDate}`,
-      });
-    } catch (e) {
-      console.error('Export error:', e);
+      await Share.share({ message: exportText, title: `Daily Schedule ${startDate}` });
     } finally {
       setExporting(false);
     }

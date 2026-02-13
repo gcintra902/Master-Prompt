@@ -54,7 +54,7 @@ const STEP_TYPE_ICONS: Record<string, keyof typeof Ionicons.glyphMap> = {
   MILESTONE: 'flag',
 };
 
-function TaskItem({ task, onStatusChange }: { task: HouseTask; onStatusChange: (newStatus: string) => void }) {
+function TaskItem({ task, onStatusChange, allTasks }: { task: HouseTask; onStatusChange: (newStatus: string) => void; allTasks: HouseTask[] }) {
   const cfg = TASK_STATUS_CONFIG[task.status] || TASK_STATUS_CONFIG.LOCKED;
   const typeIcon = STEP_TYPE_ICONS[task.step_type] || 'construct';
 
@@ -132,10 +132,27 @@ function TaskItem({ task, onStatusChange }: { task: HouseTask; onStatusChange: (
       </View>
       {task.dependency_codes && task.dependency_codes.length > 0 ? (
         <View style={styles.depRow}>
-          <Ionicons name="git-branch-outline" size={11} color={Colors.light.textTertiary} />
-          <Text style={styles.depText}>Depends on: {task.dependency_codes.join(', ')}</Text>
+          <Ionicons name="lock-closed-outline" size={11} color={Colors.light.textTertiary} />
+          <Text style={styles.depText}>
+            Waiting on: {task.dependency_codes.map(code => {
+              const depTask = allTasks.find(t => t.step_code === code);
+              return depTask ? depTask.title : code;
+            }).join(', ')}
+          </Text>
         </View>
       ) : null}
+      {(() => {
+        const unlocks = allTasks.filter(t => t.dependency_codes && t.dependency_codes.includes(task.step_code));
+        if (unlocks.length === 0) return null;
+        return (
+          <View style={styles.depRow}>
+            <Ionicons name="lock-open-outline" size={11} color={Colors.light.success} />
+            <Text style={[styles.depText, { color: Colors.light.success }]}>
+              Unlocks: {unlocks.map(t => t.title).join(', ')}
+            </Text>
+          </View>
+        );
+      })()}
     </Pressable>
   );
 }
@@ -254,7 +271,7 @@ export default function PropertyDetailScreen() {
           <Text style={styles.phaseCount}>{phaseDone}/{phaseTotal}</Text>
         </View>
         {item.tasks.map(task => (
-          <TaskItem key={task.id} task={task} onStatusChange={(s) => handleStatusChange(task.id, s)} />
+          <TaskItem key={task.id} task={task} allTasks={tasks} onStatusChange={(s) => handleStatusChange(task.id, s)} />
         ))}
       </View>
     );

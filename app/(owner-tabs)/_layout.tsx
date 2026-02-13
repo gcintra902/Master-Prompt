@@ -22,6 +22,10 @@ function NativeTabLayout() {
         <Icon sf={{ default: "building.2", selected: "building.2.fill" }} />
         <Label>Timeline</Label>
       </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="timeline-plus">
+        <Icon sf={{ default: "hammer", selected: "hammer.fill" }} />
+        <Label>TL Plus</Label>
+      </NativeTabs.Trigger>
       <NativeTabs.Trigger name="team">
         <Icon sf={{ default: "person.3", selected: "person.3.fill" }} />
         <Label>Team</Label>
@@ -58,7 +62,7 @@ function ClassicTabLayout() {
           ) : null,
         tabBarLabelStyle: {
           fontFamily: "Inter_500Medium",
-          fontSize: 11,
+          fontSize: 10,
         },
       }}
     >
@@ -85,7 +89,16 @@ function ClassicTabLayout() {
         options={{
           title: "Timeline",
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="business-outline" size={size} color={color} />
+            <Ionicons name="home-outline" size={size} color={color} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="timeline-plus"
+        options={{
+          title: "TL Plus",
+          tabBarIcon: ({ color, size }) => (
+            <Ionicons name="construct-outline" size={size} color={color} />
           ),
         }}
       />

@@ -1,227 +1,319 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useCallback } from 'react';
 import { StyleSheet, Text, View, FlatList, Pressable, TextInput, Platform, Alert, ActivityIndicator, Modal } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { router, useFocusEffect } from 'expo-router';
+import { useFocusEffect } from 'expo-router';
 import * as Haptics from 'expo-haptics';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import Colors from '@/constants/colors';
 import { queryClient, apiRequest } from '@/lib/query-client';
 
-interface House {
+interface BasicHome {
   id: string;
   address: string;
   lot_or_job_id: string;
-  county: string;
-  start_date: string;
-  status: string;
-  template_id: string;
-  template_name: string;
-  task_count: number;
-  done_count: number;
   notes: string;
+  entry_count: number;
+  created_at: string;
 }
 
-interface Template {
+interface BasicEntry {
   id: string;
-  name: string;
-  step_count: number;
+  home_id: string;
+  entry_date: string;
+  note: string;
+  created_at: string;
 }
 
-const STATUS_CONFIG: Record<string, { label: string; color: string; bg: string }> = {
-  ACTIVE: { label: 'Active', color: Colors.light.accent, bg: Colors.light.accentLight },
-  ON_HOLD: { label: 'On Hold', color: Colors.light.warning, bg: Colors.light.warningLight },
-  CLOSED: { label: 'Closed', color: Colors.light.success, bg: Colors.light.successLight },
-};
+interface HomeDetail extends BasicHome {
+  entries: BasicEntry[];
+}
 
-function HouseCard({ house, onPress, onDelete }: { house: House; onPress: () => void; onDelete: () => void }) {
-  const statusCfg = STATUS_CONFIG[house.status] || STATUS_CONFIG.ACTIVE;
-  const totalTasks = parseInt(String(house.task_count)) || 0;
-  const doneTasks = parseInt(String(house.done_count)) || 0;
-  const progress = totalTasks > 0 ? Math.round((doneTasks / totalTasks) * 100) : 0;
-
+function HomeCard({ home, onPress, onDelete }: { home: BasicHome; onPress: () => void; onDelete: () => void }) {
   return (
-    <Pressable
-      onPress={onPress}
-      style={({ pressed }) => [styles.propertyCard, pressed && styles.propertyCardPressed]}
-      testID="house-card"
-    >
-      <View style={styles.propertyHeader}>
-        <View style={styles.propertyIconContainer}>
-          <Ionicons name="home-outline" size={20} color={Colors.light.accent} />
+    <Pressable onPress={onPress} style={({ pressed }) => [styles.homeCard, pressed && styles.homeCardPressed]} testID="basic-home-card">
+      <View style={styles.homeHeader}>
+        <View style={styles.homeIconWrap}>
+          <Ionicons name="home-outline" size={18} color={Colors.light.accent} />
         </View>
-        <View style={styles.propertyInfo}>
-          <Text style={styles.propertyName} numberOfLines={1}>{house.address}</Text>
-          <Text style={styles.propertyAddress} numberOfLines={1}>
-            {house.lot_or_job_id ? `${house.lot_or_job_id} | ` : ''}{house.county || 'No county'}
-          </Text>
+        <View style={styles.homeInfo}>
+          <Text style={styles.homeName} numberOfLines={1}>{home.address}</Text>
+          {home.lot_or_job_id ? <Text style={styles.homeLot} numberOfLines={1}>{home.lot_or_job_id}</Text> : null}
         </View>
-        <Pressable onPress={onDelete} hitSlop={12} style={styles.deleteBtn} testID="delete-house-btn">
+        <View style={styles.entryBadge}>
+          <Text style={styles.entryBadgeText}>{parseInt(String(home.entry_count)) || 0}</Text>
+        </View>
+        <Pressable onPress={onDelete} hitSlop={12} style={styles.deleteBtn}>
           <Ionicons name="trash-outline" size={16} color={Colors.light.textTertiary} />
         </Pressable>
       </View>
-
-      <View style={styles.propertyMeta}>
-        <View style={[styles.statusBadge, { backgroundColor: statusCfg.bg }]}>
-          <View style={[styles.statusDot, { backgroundColor: statusCfg.color }]} />
-          <Text style={[styles.statusText, { color: statusCfg.color }]}>{statusCfg.label}</Text>
-        </View>
-        <View style={styles.eventCount}>
-          <Ionicons name="construct-outline" size={14} color={Colors.light.textTertiary} />
-          <Text style={styles.eventCountText}>{totalTasks} tasks</Text>
-        </View>
-        {house.template_name ? (
-          <View style={styles.templateBadge}>
-            <Text style={styles.templateBadgeText} numberOfLines={1}>{house.template_name}</Text>
-          </View>
-        ) : null}
-      </View>
-
-      {totalTasks > 0 ? (
-        <View style={styles.miniProgress}>
-          <View style={styles.miniProgressBar}>
-            <View style={[styles.miniProgressFill, { width: `${progress}%` }]} />
-          </View>
-          <Text style={styles.miniProgressText}>{progress}%</Text>
-        </View>
-      ) : null}
+      {home.notes ? <Text style={styles.homeNotes} numberOfLines={2}>{home.notes}</Text> : null}
     </Pressable>
   );
 }
 
-export default function TimelineListScreen() {
+function HomeDetailModal({ homeId, visible, onClose }: { homeId: string | null; visible: boolean; onClose: () => void }) {
+  const [newNote, setNewNote] = useState('');
+  const [newDate, setNewDate] = useState(new Date().toISOString().split('T')[0]);
+  const [editingEntry, setEditingEntry] = useState<BasicEntry | null>(null);
+  const [editNote, setEditNote] = useState('');
+  const [editDate, setEditDate] = useState('');
+
+  const homeQuery = useQuery<HomeDetail>({
+    queryKey: ['/api/basic-timeline/homes', homeId],
+    enabled: !!homeId && visible,
+  });
+
+  const addEntryMutation = useMutation({
+    mutationFn: async (data: { home_id: string; entry_date: string; note: string }) => {
+      const res = await apiRequest('POST', '/api/basic-timeline/entries', data);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/basic-timeline/homes', homeId] });
+      queryClient.invalidateQueries({ queryKey: ['/api/basic-timeline/homes'] });
+      setNewNote('');
+      setNewDate(new Date().toISOString().split('T')[0]);
+    },
+  });
+
+  const updateEntryMutation = useMutation({
+    mutationFn: async ({ id, data }: { id: string; data: { entry_date?: string; note?: string } }) => {
+      const res = await apiRequest('PUT', `/api/basic-timeline/entries/${id}`, data);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/basic-timeline/homes', homeId] });
+      setEditingEntry(null);
+    },
+  });
+
+  const deleteEntryMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiRequest('DELETE', `/api/basic-timeline/entries/${id}`);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/basic-timeline/homes', homeId] });
+      queryClient.invalidateQueries({ queryKey: ['/api/basic-timeline/homes'] });
+    },
+  });
+
+  const handleAdd = () => {
+    if (!newNote.trim() || !homeId) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    addEntryMutation.mutate({ home_id: homeId, entry_date: newDate, note: newNote.trim() });
+  };
+
+  const handleDeleteEntry = (entry: BasicEntry) => {
+    Alert.alert('Delete Entry', 'Remove this timeline entry?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: () => deleteEntryMutation.mutate(entry.id) },
+    ]);
+  };
+
+  const handleEditSave = () => {
+    if (!editingEntry || !editNote.trim()) return;
+    updateEntryMutation.mutate({ id: editingEntry.id, data: { entry_date: editDate, note: editNote.trim() } });
+  };
+
+  const home = homeQuery.data;
+  const entries = home?.entries || [];
   const insets = useSafeAreaInsets();
+
+  const formatDate = (d: string) => {
+    const date = new Date(d + 'T12:00:00');
+    return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  };
+
+  return (
+    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose}>
+      <View style={[styles.modalContainer, { paddingTop: Platform.OS === 'web' ? 67 : insets.top }]}>
+        <View style={styles.modalHeader}>
+          <Pressable onPress={onClose} style={styles.modalClose}>
+            <Ionicons name="close" size={22} color={Colors.light.text} />
+          </Pressable>
+          <View style={styles.modalTitleWrap}>
+            <Text style={styles.modalTitle} numberOfLines={1}>{home?.address || 'Loading...'}</Text>
+            {home?.lot_or_job_id ? <Text style={styles.modalSubtitle}>{home.lot_or_job_id}</Text> : null}
+          </View>
+          <View style={{ width: 36 }} />
+        </View>
+
+        <View style={styles.addEntryRow}>
+          <TextInput
+            style={styles.dateInput}
+            value={newDate}
+            onChangeText={setNewDate}
+            placeholder="YYYY-MM-DD"
+            placeholderTextColor={Colors.light.textTertiary}
+            keyboardType="numbers-and-punctuation"
+          />
+          <TextInput
+            style={styles.noteInput}
+            value={newNote}
+            onChangeText={setNewNote}
+            placeholder="Add a note or task..."
+            placeholderTextColor={Colors.light.textTertiary}
+            multiline
+          />
+          <Pressable
+            onPress={handleAdd}
+            disabled={!newNote.trim() || addEntryMutation.isPending}
+            style={[styles.addEntryBtn, !newNote.trim() && styles.addEntryBtnDisabled]}
+          >
+            {addEntryMutation.isPending ? (
+              <ActivityIndicator size="small" color="#FFF" />
+            ) : (
+              <Ionicons name="add" size={20} color="#FFF" />
+            )}
+          </Pressable>
+        </View>
+
+        {homeQuery.isLoading ? (
+          <View style={styles.loadingWrap}>
+            <ActivityIndicator size="large" color={Colors.light.accent} />
+          </View>
+        ) : (
+          <FlatList
+            data={entries}
+            keyExtractor={item => item.id}
+            contentContainerStyle={{ paddingBottom: insets.bottom + 20, paddingHorizontal: 20 }}
+            showsVerticalScrollIndicator={false}
+            renderItem={({ item }) => (
+              <View style={styles.entryCard}>
+                {editingEntry?.id === item.id ? (
+                  <View style={styles.editEntryWrap}>
+                    <TextInput
+                      style={styles.editDateInput}
+                      value={editDate}
+                      onChangeText={setEditDate}
+                      placeholder="YYYY-MM-DD"
+                      placeholderTextColor={Colors.light.textTertiary}
+                    />
+                    <TextInput
+                      style={styles.editNoteInput}
+                      value={editNote}
+                      onChangeText={setEditNote}
+                      placeholder="Note..."
+                      placeholderTextColor={Colors.light.textTertiary}
+                      multiline
+                    />
+                    <View style={styles.editActions}>
+                      <Pressable onPress={() => setEditingEntry(null)} style={styles.editCancelBtn}>
+                        <Ionicons name="close" size={18} color={Colors.light.textSecondary} />
+                      </Pressable>
+                      <Pressable onPress={handleEditSave} style={styles.editSaveBtn}>
+                        <Ionicons name="checkmark" size={18} color="#FFF" />
+                      </Pressable>
+                    </View>
+                  </View>
+                ) : (
+                  <>
+                    <View style={styles.entryDateRow}>
+                      <View style={styles.entryDot} />
+                      <Text style={styles.entryDate}>{formatDate(item.entry_date)}</Text>
+                      <View style={styles.entryActions}>
+                        <Pressable
+                          onPress={() => { setEditingEntry(item); setEditNote(item.note); setEditDate(item.entry_date); }}
+                          hitSlop={8}
+                        >
+                          <Ionicons name="pencil-outline" size={14} color={Colors.light.textTertiary} />
+                        </Pressable>
+                        <Pressable onPress={() => handleDeleteEntry(item)} hitSlop={8}>
+                          <Ionicons name="trash-outline" size={14} color={Colors.light.textTertiary} />
+                        </Pressable>
+                      </View>
+                    </View>
+                    <Text style={styles.entryNote}>{item.note}</Text>
+                  </>
+                )}
+              </View>
+            )}
+            ItemSeparatorComponent={() => <View style={styles.entryLine} />}
+            ListEmptyComponent={
+              <View style={styles.emptyEntries}>
+                <Ionicons name="document-text-outline" size={28} color={Colors.light.textTertiary} />
+                <Text style={styles.emptyEntriesText}>No timeline entries yet</Text>
+                <Text style={styles.emptyEntriesSubtext}>Add dates and notes above to build this home's timeline</Text>
+              </View>
+            }
+          />
+        )}
+      </View>
+    </Modal>
+  );
+}
+
+export default function BasicTimelineScreen() {
+  const insets = useSafeAreaInsets();
+  const webTopInset = Platform.OS === 'web' ? 67 : 0;
   const [showAdd, setShowAdd] = useState(false);
   const [newAddress, setNewAddress] = useState('');
   const [newLot, setNewLot] = useState('');
-  const [newCounty, setNewCounty] = useState('');
-  const [newStartDate, setNewStartDate] = useState('');
-  const [selectedTemplateId, setSelectedTemplateId] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
-  const [showDailyView, setShowDailyView] = useState(false);
+  const [newNotes, setNewNotes] = useState('');
+  const [selectedHomeId, setSelectedHomeId] = useState<string | null>(null);
+  const [detailVisible, setDetailVisible] = useState(false);
 
-  const webTopInset = Platform.OS === 'web' ? 67 : 0;
-
-  const housesQuery = useQuery<House[]>({
-    queryKey: ['/api/timeline/houses'],
-  });
-
-  const templatesQuery = useQuery<Template[]>({
-    queryKey: ['/api/timeline/templates'],
+  const homesQuery = useQuery<BasicHome[]>({
+    queryKey: ['/api/basic-timeline/homes'],
   });
 
   useFocusEffect(
     useCallback(() => {
-      queryClient.invalidateQueries({ queryKey: ['/api/timeline/houses'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/basic-timeline/homes'] });
     }, [])
   );
 
-  const seedMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest('POST', '/api/timeline/seed');
+  const createMutation = useMutation({
+    mutationFn: async (data: { address: string; lot_or_job_id: string; notes: string }) => {
+      const res = await apiRequest('POST', '/api/basic-timeline/homes', data);
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/timeline/houses'] });
-      queryClient.invalidateQueries({ queryKey: ['/api/timeline/templates'] });
-    },
-  });
-
-  const createHouseMutation = useMutation({
-    mutationFn: async (data: { address: string; lot_or_job_id: string; county: string; start_date: string; template_id: string }) => {
-      const res = await apiRequest('POST', '/api/timeline/houses', data);
-      return res.json();
-    },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/timeline/houses'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/basic-timeline/homes'] });
       setNewAddress('');
       setNewLot('');
-      setNewCounty('');
-      setNewStartDate('');
-      setSelectedTemplateId('');
+      setNewNotes('');
       setShowAdd(false);
     },
   });
 
-  const deleteHouseMutation = useMutation({
+  const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const res = await apiRequest('DELETE', `/api/timeline/houses/${id}`);
+      const res = await apiRequest('DELETE', `/api/basic-timeline/homes/${id}`);
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['/api/timeline/houses'] });
+      queryClient.invalidateQueries({ queryKey: ['/api/basic-timeline/homes'] });
     },
   });
 
-  useEffect(() => {
-    if (templatesQuery.data && templatesQuery.data.length > 0 && !selectedTemplateId) {
-      setSelectedTemplateId(templatesQuery.data[0].id);
-    }
-  }, [templatesQuery.data, selectedTemplateId]);
-
-  const houses = housesQuery.data || [];
-  const templates = templatesQuery.data || [];
-
-  const filteredHouses = searchQuery.trim()
-    ? houses.filter(h =>
-        h.address.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        h.county?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        h.lot_or_job_id?.toLowerCase().includes(searchQuery.toLowerCase())
-      )
-    : houses;
+  const homes = homesQuery.data || [];
 
   const handleAdd = () => {
-    if (!newAddress.trim() || !selectedTemplateId) return;
+    if (!newAddress.trim()) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    createHouseMutation.mutate({
-      address: newAddress.trim(),
-      lot_or_job_id: newLot.trim(),
-      county: newCounty.trim(),
-      start_date: newStartDate.trim() || new Date().toISOString().split('T')[0],
-      template_id: selectedTemplateId,
-    });
+    createMutation.mutate({ address: newAddress.trim(), lot_or_job_id: newLot.trim(), notes: newNotes.trim() });
   };
 
-  const handleDelete = (house: House) => {
-    Alert.alert(
-      'Remove Property',
-      `Remove "${house.address}" and all its tasks?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Remove',
-          style: 'destructive',
-          onPress: () => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-            deleteHouseMutation.mutate(house.id);
-          },
-        },
-      ]
-    );
+  const handleDelete = (home: BasicHome) => {
+    Alert.alert('Remove Home', `Remove "${home.address}" and all its entries?`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Remove', style: 'destructive', onPress: () => deleteMutation.mutate(home.id) },
+    ]);
   };
 
-  const handleHousePress = (house: House) => {
+  const handleHomePress = (home: BasicHome) => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    router.push({ pathname: '/property/[id]', params: { id: house.id } });
+    setSelectedHomeId(home.id);
+    setDetailVisible(true);
   };
-
-  const activeCount = houses.filter(h => h.status === 'ACTIVE').length;
-  const onHoldCount = houses.filter(h => h.status === 'ON_HOLD').length;
-  const closedCount = houses.filter(h => h.status === 'CLOSED').length;
-
-  if (housesQuery.isLoading) {
-    return (
-      <View style={[styles.container, styles.loadingContainer]}>
-        <ActivityIndicator size="large" color={Colors.light.accent} />
-        <Text style={styles.loadingText}>Loading properties...</Text>
-      </View>
-    );
-  }
 
   return (
     <View style={styles.container}>
       <FlatList
-        data={filteredHouses}
+        data={homes}
         keyExtractor={item => item.id}
         contentContainerStyle={[
           styles.listContent,
@@ -233,62 +325,20 @@ export default function TimelineListScreen() {
             <View style={styles.header}>
               <View>
                 <Text style={styles.title}>Timeline</Text>
-                <Text style={styles.subtitle}>{houses.length} properties</Text>
+                <Text style={styles.subtitle}>{homes.length} homes</Text>
               </View>
-              <View style={styles.headerActions}>
-                <Pressable
-                  onPress={() => { router.push('/daily-view' as any); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
-                  style={styles.dailyViewBtn}
-                  testID="daily-view-btn"
-                >
-                  <Ionicons name="calendar-outline" size={20} color={Colors.light.accent} />
-                </Pressable>
-                <Pressable
-                  onPress={() => { setShowAdd(!showAdd); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
-                  style={styles.addButton}
-                  testID="add-property-btn"
-                >
-                  <Ionicons name={showAdd ? 'close' : 'add'} size={22} color="#FFF" />
-                </Pressable>
-              </View>
-            </View>
-
-            <View style={styles.statsRow}>
-              <View style={[styles.miniStat, { backgroundColor: Colors.light.accentLight }]}>
-                <Text style={[styles.miniStatValue, { color: Colors.light.accent }]}>{activeCount}</Text>
-                <Text style={styles.miniStatLabel}>Active</Text>
-              </View>
-              <View style={[styles.miniStat, { backgroundColor: Colors.light.warningLight }]}>
-                <Text style={[styles.miniStatValue, { color: Colors.light.warning }]}>{onHoldCount}</Text>
-                <Text style={styles.miniStatLabel}>On Hold</Text>
-              </View>
-              <View style={[styles.miniStat, { backgroundColor: Colors.light.successLight }]}>
-                <Text style={[styles.miniStatValue, { color: Colors.light.success }]}>{closedCount}</Text>
-                <Text style={styles.miniStatLabel}>Closed</Text>
-              </View>
-            </View>
-
-            {houses.length === 0 && !showAdd ? (
               <Pressable
-                onPress={() => seedMutation.mutate()}
-                disabled={seedMutation.isPending}
-                style={styles.seedButton}
-                testID="seed-data-btn"
+                onPress={() => { setShowAdd(!showAdd); Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light); }}
+                style={styles.addButton}
+                testID="add-basic-home-btn"
               >
-                {seedMutation.isPending ? (
-                  <ActivityIndicator size="small" color="#FFF" />
-                ) : (
-                  <>
-                    <Ionicons name="sparkles-outline" size={18} color="#FFF" />
-                    <Text style={styles.seedButtonText}>Load Sample Data</Text>
-                  </>
-                )}
+                <Ionicons name={showAdd ? 'close' : 'add'} size={22} color="#FFF" />
               </Pressable>
-            ) : null}
+            </View>
 
             {showAdd ? (
               <View style={styles.addForm}>
-                <Text style={styles.addFormTitle}>Add New Property</Text>
+                <Text style={styles.addFormTitle}>Add Home</Text>
                 <TextInput
                   style={styles.input}
                   placeholder="Street address"
@@ -296,479 +346,172 @@ export default function TimelineListScreen() {
                   value={newAddress}
                   onChangeText={setNewAddress}
                   autoFocus
-                  testID="address-input"
                 />
-                <View style={styles.inputRow}>
-                  <TextInput
-                    style={[styles.input, styles.inputHalf]}
-                    placeholder="Lot/Job ID"
-                    placeholderTextColor={Colors.light.textTertiary}
-                    value={newLot}
-                    onChangeText={setNewLot}
-                  />
-                  <TextInput
-                    style={[styles.input, styles.inputHalf]}
-                    placeholder="County"
-                    placeholderTextColor={Colors.light.textTertiary}
-                    value={newCounty}
-                    onChangeText={setNewCounty}
-                  />
-                </View>
                 <TextInput
                   style={styles.input}
-                  placeholder="Start date (YYYY-MM-DD)"
+                  placeholder="Lot / Job ID (optional)"
                   placeholderTextColor={Colors.light.textTertiary}
-                  value={newStartDate}
-                  onChangeText={setNewStartDate}
-                  keyboardType="numbers-and-punctuation"
+                  value={newLot}
+                  onChangeText={setNewLot}
                 />
-                {templates.length > 0 ? (
-                  <View style={styles.templatePicker}>
-                    <Text style={styles.templatePickerLabel}>Template</Text>
-                    {templates.map(t => (
-                      <Pressable
-                        key={t.id}
-                        onPress={() => setSelectedTemplateId(t.id)}
-                        style={[styles.templateOption, selectedTemplateId === t.id && styles.templateOptionSelected]}
-                      >
-                        <View style={[styles.radioOuter, selectedTemplateId === t.id && styles.radioOuterActive]}>
-                          {selectedTemplateId === t.id ? <View style={styles.radioInner} /> : null}
-                        </View>
-                        <View style={styles.templateOptionInfo}>
-                          <Text style={[styles.templateOptionText, selectedTemplateId === t.id && styles.templateOptionTextSelected]}>{t.name}</Text>
-                          <Text style={styles.templateStepCount}>{t.step_count} steps</Text>
-                        </View>
-                      </Pressable>
-                    ))}
-                  </View>
-                ) : (
-                  <Text style={styles.noTemplatesText}>No templates available. Load sample data first.</Text>
-                )}
+                <TextInput
+                  style={styles.input}
+                  placeholder="Notes (optional)"
+                  placeholderTextColor={Colors.light.textTertiary}
+                  value={newNotes}
+                  onChangeText={setNewNotes}
+                  multiline
+                />
                 <Pressable
                   onPress={handleAdd}
-                  disabled={!newAddress.trim() || !selectedTemplateId || createHouseMutation.isPending}
-                  style={[styles.addConfirmButton, (!newAddress.trim() || !selectedTemplateId) && styles.addConfirmDisabled]}
-                  testID="confirm-add-btn"
+                  disabled={!newAddress.trim() || createMutation.isPending}
+                  style={[styles.confirmBtn, !newAddress.trim() && styles.confirmBtnDisabled]}
                 >
-                  {createHouseMutation.isPending ? (
+                  {createMutation.isPending ? (
                     <ActivityIndicator size="small" color="#FFF" />
                   ) : (
-                    <>
-                      <Ionicons name="add-circle" size={18} color="#FFF" />
-                      <Text style={styles.addConfirmText}>Create Property</Text>
-                    </>
+                    <Text style={styles.confirmBtnText}>Add Home</Text>
                   )}
                 </Pressable>
-              </View>
-            ) : null}
-
-            {houses.length > 3 ? (
-              <View style={styles.searchContainer}>
-                <Ionicons name="search-outline" size={18} color={Colors.light.textTertiary} />
-                <TextInput
-                  style={styles.searchInput}
-                  placeholder="Search properties..."
-                  placeholderTextColor={Colors.light.textTertiary}
-                  value={searchQuery}
-                  onChangeText={setSearchQuery}
-                />
-                {searchQuery.trim() ? (
-                  <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
-                    <Ionicons name="close-circle" size={18} color={Colors.light.textTertiary} />
-                  </Pressable>
-                ) : null}
               </View>
             ) : null}
           </View>
         }
         renderItem={({ item }) => (
-          <HouseCard
-            house={item}
-            onPress={() => handleHousePress(item)}
-            onDelete={() => handleDelete(item)}
-          />
+          <HomeCard home={item} onPress={() => handleHomePress(item)} onDelete={() => handleDelete(item)} />
         )}
-        ItemSeparatorComponent={() => <View style={styles.separator} />}
+        ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
         ListEmptyComponent={
-          !showAdd ? (
+          !showAdd && !homesQuery.isLoading ? (
             <View style={styles.emptyState}>
               <View style={styles.emptyIcon}>
                 <Ionicons name="home-outline" size={36} color={Colors.light.textTertiary} />
               </View>
-              <Text style={styles.emptyTitle}>No Properties Yet</Text>
-              <Text style={styles.emptySubtitle}>
-                Add your first property or load sample data to get started with construction tracking
-              </Text>
+              <Text style={styles.emptyTitle}>No Homes Yet</Text>
+              <Text style={styles.emptySubtitle}>Tap + to add your first home and start tracking its timeline</Text>
+            </View>
+          ) : homesQuery.isLoading ? (
+            <View style={styles.loadingWrap}>
+              <ActivityIndicator size="large" color={Colors.light.accent} />
             </View>
           ) : null
         }
       />
+
+      <HomeDetailModal homeId={selectedHomeId} visible={detailVisible} onClose={() => setDetailVisible(false)} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: Colors.light.background,
-  },
-  loadingContainer: {
-    justifyContent: 'center',
-    alignItems: 'center',
-    gap: 12,
-  },
-  loadingText: {
-    fontSize: 14,
-    fontFamily: 'Inter_400Regular',
-    color: Colors.light.textSecondary,
-  },
-  listContent: {
-    paddingHorizontal: 20,
-  },
-  headerSection: {
-    gap: 16,
-    marginBottom: 16,
-  },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-  },
-  title: {
-    fontSize: 26,
-    fontFamily: 'Inter_700Bold',
-    color: Colors.light.text,
-  },
-  subtitle: {
-    fontSize: 14,
-    fontFamily: 'Inter_400Regular',
-    color: Colors.light.textSecondary,
-    marginTop: 4,
-  },
-  headerActions: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  dailyViewBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: Colors.light.accentLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  container: { flex: 1, backgroundColor: Colors.light.background },
+  listContent: { paddingHorizontal: 20 },
+  headerSection: { gap: 16, marginBottom: 16 },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  title: { fontSize: 26, fontFamily: 'Inter_700Bold', color: Colors.light.text },
+  subtitle: { fontSize: 14, fontFamily: 'Inter_400Regular', color: Colors.light.textSecondary, marginTop: 4 },
   addButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: Colors.light.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  statsRow: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  miniStat: {
-    flex: 1,
-    borderRadius: 12,
-    padding: 12,
-    alignItems: 'center',
-    gap: 4,
-  },
-  miniStatValue: {
-    fontSize: 20,
-    fontFamily: 'Inter_700Bold',
-  },
-  miniStatLabel: {
-    fontSize: 11,
-    fontFamily: 'Inter_400Regular',
-    color: Colors.light.textSecondary,
-  },
-  seedButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: Colors.light.primary,
-    borderRadius: 12,
-    paddingVertical: 14,
-  },
-  seedButtonText: {
-    fontSize: 14,
-    fontFamily: 'Inter_600SemiBold',
-    color: '#FFF',
+    width: 42, height: 42, borderRadius: 12,
+    backgroundColor: Colors.light.accent, alignItems: 'center', justifyContent: 'center',
   },
   addForm: {
-    backgroundColor: Colors.light.surface,
-    borderRadius: 14,
-    padding: 16,
-    gap: 12,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
+    backgroundColor: Colors.light.surface, borderRadius: 14, padding: 16, gap: 12,
+    borderWidth: 1, borderColor: Colors.light.border,
   },
-  addFormTitle: {
-    fontSize: 15,
-    fontFamily: 'Inter_600SemiBold',
-    color: Colors.light.text,
-  },
+  addFormTitle: { fontSize: 15, fontFamily: 'Inter_600SemiBold', color: Colors.light.text },
   input: {
-    backgroundColor: Colors.light.borderLight,
-    borderRadius: 10,
-    padding: 14,
-    fontSize: 15,
-    fontFamily: 'Inter_400Regular',
-    color: Colors.light.text,
+    backgroundColor: Colors.light.borderLight, borderRadius: 10, padding: 14,
+    fontSize: 15, fontFamily: 'Inter_400Regular', color: Colors.light.text,
   },
-  inputRow: {
-    flexDirection: 'row',
-    gap: 10,
+  confirmBtn: {
+    backgroundColor: Colors.light.accent, borderRadius: 10, paddingVertical: 13,
+    alignItems: 'center', justifyContent: 'center',
   },
-  inputHalf: {
-    flex: 1,
+  confirmBtnDisabled: { opacity: 0.5 },
+  confirmBtnText: { fontSize: 14, fontFamily: 'Inter_600SemiBold', color: '#FFF' },
+  homeCard: {
+    backgroundColor: Colors.light.surface, borderRadius: 14, padding: 16,
+    borderWidth: 1, borderColor: Colors.light.border, gap: 8,
   },
-  templatePicker: {
-    gap: 8,
+  homeCardPressed: { backgroundColor: Colors.light.borderLight, transform: [{ scale: 0.98 }] },
+  homeHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  homeIconWrap: {
+    width: 36, height: 36, borderRadius: 10,
+    backgroundColor: Colors.light.accentLight, alignItems: 'center', justifyContent: 'center',
   },
-  templatePickerLabel: {
-    fontSize: 13,
-    fontFamily: 'Inter_500Medium',
-    color: Colors.light.textSecondary,
+  homeInfo: { flex: 1, gap: 2 },
+  homeName: { fontSize: 15, fontFamily: 'Inter_600SemiBold', color: Colors.light.text },
+  homeLot: { fontSize: 12, fontFamily: 'Inter_400Regular', color: Colors.light.textSecondary },
+  entryBadge: {
+    backgroundColor: Colors.light.accentLight, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 8,
   },
-  templateOption: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 12,
-    backgroundColor: Colors.light.borderLight,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  templateOptionSelected: {
-    borderColor: Colors.light.accent,
-    backgroundColor: Colors.light.accentLight,
-  },
-  radioOuter: {
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: 2,
-    borderColor: Colors.light.textTertiary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  radioOuterActive: {
-    borderColor: Colors.light.accent,
-  },
-  radioInner: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    backgroundColor: Colors.light.accent,
-  },
-  templateOptionInfo: {
-    flex: 1,
-    gap: 2,
-  },
-  templateOptionText: {
-    fontSize: 14,
-    fontFamily: 'Inter_500Medium',
-    color: Colors.light.text,
-  },
-  templateOptionTextSelected: {
-    color: Colors.light.accent,
-    fontFamily: 'Inter_600SemiBold',
-  },
-  templateStepCount: {
-    fontSize: 11,
-    fontFamily: 'Inter_400Regular',
-    color: Colors.light.textSecondary,
-  },
-  noTemplatesText: {
-    fontSize: 13,
-    fontFamily: 'Inter_400Regular',
-    color: Colors.light.textTertiary,
-    textAlign: 'center',
-    paddingVertical: 8,
-  },
-  addConfirmButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    backgroundColor: Colors.light.accent,
-    borderRadius: 10,
-    paddingVertical: 13,
-  },
-  addConfirmDisabled: {
-    opacity: 0.5,
-  },
-  addConfirmText: {
-    fontSize: 14,
-    fontFamily: 'Inter_600SemiBold',
-    color: '#FFF',
-  },
-  searchContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: Colors.light.surface,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-  },
-  searchInput: {
-    flex: 1,
-    paddingVertical: 12,
-    fontSize: 15,
-    fontFamily: 'Inter_400Regular',
-    color: Colors.light.text,
-  },
-  propertyCard: {
-    backgroundColor: Colors.light.surface,
-    borderRadius: 14,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: Colors.light.border,
-    gap: 12,
-  },
-  propertyCardPressed: {
-    backgroundColor: Colors.light.borderLight,
-    transform: [{ scale: 0.98 }],
-  },
-  propertyHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  propertyIconContainer: {
-    width: 40,
-    height: 40,
-    borderRadius: 11,
-    backgroundColor: Colors.light.accentLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  propertyInfo: {
-    flex: 1,
-    gap: 2,
-  },
-  propertyName: {
-    fontSize: 15,
-    fontFamily: 'Inter_600SemiBold',
-    color: Colors.light.text,
-  },
-  propertyAddress: {
-    fontSize: 12,
-    fontFamily: 'Inter_400Regular',
-    color: Colors.light.textSecondary,
-  },
-  deleteBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  propertyMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    flexWrap: 'wrap',
-  },
-  statusBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-  },
-  statusDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-  },
-  statusText: {
-    fontSize: 11,
-    fontFamily: 'Inter_600SemiBold',
-  },
-  eventCount: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  eventCountText: {
-    fontSize: 12,
-    fontFamily: 'Inter_400Regular',
-    color: Colors.light.textTertiary,
-  },
-  templateBadge: {
-    backgroundColor: Colors.light.borderLight,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 5,
-    maxWidth: 140,
-  },
-  templateBadgeText: {
-    fontSize: 10,
-    fontFamily: 'Inter_500Medium',
-    color: Colors.light.textSecondary,
-  },
-  miniProgress: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  miniProgressBar: {
-    flex: 1,
-    height: 4,
-    backgroundColor: Colors.light.borderLight,
-    borderRadius: 2,
-    overflow: 'hidden',
-  },
-  miniProgressFill: {
-    height: '100%',
-    backgroundColor: Colors.light.success,
-    borderRadius: 2,
-  },
-  miniProgressText: {
-    fontSize: 11,
-    fontFamily: 'Inter_500Medium',
-    color: Colors.light.textSecondary,
-    width: 32,
-    textAlign: 'right' as const,
-  },
-  separator: {
-    height: 10,
-  },
-  emptyState: {
-    alignItems: 'center',
-    paddingVertical: 48,
-    gap: 10,
-  },
+  entryBadgeText: { fontSize: 12, fontFamily: 'Inter_600SemiBold', color: Colors.light.accent },
+  deleteBtn: { width: 32, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  homeNotes: { fontSize: 12, fontFamily: 'Inter_400Regular', color: Colors.light.textSecondary, paddingLeft: 46 },
+  emptyState: { alignItems: 'center', paddingVertical: 48, gap: 10 },
   emptyIcon: {
-    width: 64,
-    height: 64,
-    borderRadius: 18,
-    backgroundColor: Colors.light.borderLight,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 4,
+    width: 64, height: 64, borderRadius: 18,
+    backgroundColor: Colors.light.borderLight, alignItems: 'center', justifyContent: 'center', marginBottom: 4,
   },
-  emptyTitle: {
-    fontSize: 18,
-    fontFamily: 'Inter_600SemiBold',
-    color: Colors.light.text,
+  emptyTitle: { fontSize: 18, fontFamily: 'Inter_600SemiBold', color: Colors.light.text },
+  emptySubtitle: { fontSize: 13, fontFamily: 'Inter_400Regular', color: Colors.light.textSecondary, textAlign: 'center', paddingHorizontal: 20, lineHeight: 19 },
+  loadingWrap: { paddingVertical: 48, alignItems: 'center' },
+
+  modalContainer: { flex: 1, backgroundColor: Colors.light.background },
+  modalHeader: {
+    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 20, paddingVertical: 12,
+    borderBottomWidth: 1, borderBottomColor: Colors.light.border, gap: 12,
   },
-  emptySubtitle: {
-    fontSize: 13,
-    fontFamily: 'Inter_400Regular',
-    color: Colors.light.textSecondary,
-    textAlign: 'center',
-    paddingHorizontal: 20,
-    lineHeight: 19,
+  modalClose: { width: 36, height: 36, borderRadius: 10, backgroundColor: Colors.light.borderLight, alignItems: 'center', justifyContent: 'center' },
+  modalTitleWrap: { flex: 1, alignItems: 'center' },
+  modalTitle: { fontSize: 16, fontFamily: 'Inter_600SemiBold', color: Colors.light.text },
+  modalSubtitle: { fontSize: 12, fontFamily: 'Inter_400Regular', color: Colors.light.textSecondary },
+
+  addEntryRow: {
+    flexDirection: 'row', alignItems: 'flex-end', gap: 8, paddingHorizontal: 20, paddingVertical: 12,
+    borderBottomWidth: 1, borderBottomColor: Colors.light.border,
+  },
+  dateInput: {
+    width: 100, backgroundColor: Colors.light.borderLight, borderRadius: 8, padding: 10,
+    fontSize: 12, fontFamily: 'Inter_400Regular', color: Colors.light.text,
+  },
+  noteInput: {
+    flex: 1, backgroundColor: Colors.light.borderLight, borderRadius: 8, padding: 10,
+    fontSize: 14, fontFamily: 'Inter_400Regular', color: Colors.light.text, maxHeight: 80,
+  },
+  addEntryBtn: {
+    width: 38, height: 38, borderRadius: 10,
+    backgroundColor: Colors.light.accent, alignItems: 'center', justifyContent: 'center',
+  },
+  addEntryBtnDisabled: { opacity: 0.5 },
+
+  entryCard: { paddingVertical: 10 },
+  entryDateRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  entryDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: Colors.light.accent },
+  entryDate: { flex: 1, fontSize: 12, fontFamily: 'Inter_600SemiBold', color: Colors.light.accent },
+  entryActions: { flexDirection: 'row', gap: 12 },
+  entryNote: { fontSize: 14, fontFamily: 'Inter_400Regular', color: Colors.light.text, marginTop: 4, marginLeft: 16, lineHeight: 20 },
+  entryLine: { height: 1, backgroundColor: Colors.light.borderLight, marginLeft: 16 },
+  emptyEntries: { alignItems: 'center', paddingVertical: 40, gap: 8 },
+  emptyEntriesText: { fontSize: 15, fontFamily: 'Inter_600SemiBold', color: Colors.light.textSecondary },
+  emptyEntriesSubtext: { fontSize: 12, fontFamily: 'Inter_400Regular', color: Colors.light.textTertiary, textAlign: 'center', paddingHorizontal: 30 },
+
+  editEntryWrap: { gap: 8 },
+  editDateInput: {
+    backgroundColor: Colors.light.borderLight, borderRadius: 8, padding: 10,
+    fontSize: 12, fontFamily: 'Inter_400Regular', color: Colors.light.text,
+  },
+  editNoteInput: {
+    backgroundColor: Colors.light.borderLight, borderRadius: 8, padding: 10,
+    fontSize: 14, fontFamily: 'Inter_400Regular', color: Colors.light.text,
+  },
+  editActions: { flexDirection: 'row', justifyContent: 'flex-end', gap: 8 },
+  editCancelBtn: {
+    width: 32, height: 32, borderRadius: 8,
+    backgroundColor: Colors.light.borderLight, alignItems: 'center', justifyContent: 'center',
+  },
+  editSaveBtn: {
+    width: 32, height: 32, borderRadius: 8,
+    backgroundColor: Colors.light.accent, alignItems: 'center', justifyContent: 'center',
   },
 });
