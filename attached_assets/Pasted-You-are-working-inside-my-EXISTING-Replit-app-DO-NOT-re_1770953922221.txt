@@ -1,0 +1,92 @@
+You are working inside my EXISTING Replit app.
+
+DO NOT rebuild the app.
+DO NOT remove or overwrite existing features/pages (Timeline, Timeline Plus, Houses, PDF export).
+Add authentication + public landing safely.
+
+GOAL
+Create a public Home/Landing page and a login/signup experience using Replit Auth. Users must authenticate before accessing the app.
+
+========================================================
+1) AUTH: USE REPLIT AUTH
+========================================================
+Implement Replit Auth using the official Replit approach:
+- Add auth middleware so routes get req.auth when the user is signed in.
+- When not signed in, show a login UI or redirect to /login.
+
+Important notes:
+- If the app is Express, use Replit authMiddleware / requireAuth helpers when appropriate.
+- If the project already has auth partially implemented, reuse it and finish it instead of replacing. 
+- Use httpOnly cookies/session as needed, but prefer Replit Auth’s built-in flow.
+
+========================================================
+2) ROUTES & BEHAVIOR
+========================================================
+PUBLIC ROUTES:
+- GET /           -> Landing page if NOT authenticated; otherwise redirect to /dashboard
+- GET /login      -> Login page (button “Continue with Replit”)
+- GET /signup     -> Signup page (same as login, just copy text “Create your account with Replit”)
+- GET /logout     -> Logs out (or clears local session if used) and redirects to /
+
+PROTECTED ROUTES:
+- /dashboard
+- /timeline
+- /timeline-plus
+- any other internal app routes
+
+Behavior:
+- If user tries to access a protected route without auth:
+  redirect to /login?returnTo=<originalPath>
+- After login, redirect back to returnTo (or /dashboard).
+
+========================================================
+3) LANDING PAGE UI (MINIMAL + CLEAN)
+========================================================
+Create a clean landing page consistent with the existing UI.
+Sections:
+- Top bar: App name + buttons Login / Sign Up
+- Hero: headline + subheadline about construction timelines, dependencies, daily schedule and PDF export
+- Features: 4 cards
+- Footer: placeholders
+
+CTA buttons:
+- “Sign Up” (primary) -> /signup
+- “Login” (secondary) -> /login
+
+========================================================
+4) LOGIN / SIGNUP PAGES UI
+========================================================
+/login page:
+- Simple card with title “Login”
+- Button “Continue with Replit”
+- Reads returnTo from querystring and preserves it through login flow
+- Link to /signup
+
+/signup page:
+- Same as login but title “Create account”
+- Button “Continue with Replit”
+- Link to /login
+
+IMPORTANT:
+- Do NOT implement email/password from scratch unless the app cannot use Replit Auth.
+- Prefer Replit Auth login button/snippet or redirect-based flow.
+
+========================================================
+5) DASHBOARD (IF NOT EXISTS)
+========================================================
+If /dashboard does not exist, create it:
+- simple page with links/cards:
+  - Timeline (basic)
+  - Timeline Plus
+  - Houses (if exists)
+- show user name/email from auth info if available
+
+========================================================
+6) ACCEPTANCE TESTS
+========================================================
+- When logged out: visiting / shows landing
+- Clicking login/signup works
+- After authentication: / redirects to /dashboard
+- Protected routes require auth
+- Logout returns to landing
+- Timeline and Timeline Plus still work exactly as before

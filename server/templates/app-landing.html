@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <title>AI Executive Planner</title>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #F8FAFC;
+      color: #0F172A;
+      line-height: 1.6;
+      min-height: 100vh;
+    }
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 16px 24px;
+      background: #fff;
+      border-bottom: 1px solid #E2E8F0;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+    .topbar-brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-decoration: none;
+      color: #0F172A;
+    }
+    .topbar-logo {
+      width: 36px;
+      height: 36px;
+      border-radius: 10px;
+      background: #E0F2FE;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .topbar-logo svg {
+      width: 20px;
+      height: 20px;
+      color: #0EA5E9;
+    }
+    .topbar-name {
+      font-weight: 700;
+      font-size: 16px;
+    }
+    .topbar-actions {
+      display: flex;
+      gap: 10px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 10px 20px;
+      border-radius: 10px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      text-decoration: none;
+      transition: all 0.15s ease;
+      border: none;
+    }
+    .btn-secondary {
+      background: #F1F5F9;
+      color: #0F172A;
+    }
+    .btn-secondary:hover {
+      background: #E2E8F0;
+    }
+    .btn-primary {
+      background: #0EA5E9;
+      color: #fff;
+    }
+    .btn-primary:hover {
+      background: #0284C7;
+    }
+    .hero {
+      text-align: center;
+      padding: 72px 24px 56px;
+      background: linear-gradient(180deg, #F0F4FF 0%, #F8FAFC 100%);
+    }
+    .hero-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 14px;
+      background: #E0F2FE;
+      border-radius: 20px;
+      font-size: 13px;
+      font-weight: 500;
+      color: #0284C7;
+      margin-bottom: 20px;
+    }
+    .hero h1 {
+      font-size: 36px;
+      font-weight: 700;
+      line-height: 1.2;
+      margin-bottom: 16px;
+      color: #0F172A;
+    }
+    .hero p {
+      font-size: 17px;
+      color: #64748B;
+      max-width: 520px;
+      margin: 0 auto 32px;
+    }
+    .hero-actions {
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    .hero-actions .btn {
+      padding: 14px 28px;
+      font-size: 15px;
+    }
+    .features {
+      padding: 56px 24px;
+      max-width: 900px;
+      margin: 0 auto;
+    }
+    .features-title {
+      text-align: center;
+      font-size: 24px;
+      font-weight: 700;
+      margin-bottom: 8px;
+    }
+    .features-sub {
+      text-align: center;
+      font-size: 15px;
+      color: #64748B;
+      margin-bottom: 40px;
+    }
+    .features-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 20px;
+    }
+    .feature-card {
+      background: #fff;
+      border: 1px solid #E2E8F0;
+      border-radius: 14px;
+      padding: 28px 24px;
+    }
+    .feature-icon {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 16px;
+      font-size: 22px;
+    }
+    .feature-card h3 {
+      font-size: 16px;
+      font-weight: 600;
+      margin-bottom: 6px;
+    }
+    .feature-card p {
+      font-size: 14px;
+      color: #64748B;
+      line-height: 1.5;
+    }
+    .footer {
+      text-align: center;
+      padding: 40px 24px;
+      border-top: 1px solid #E2E8F0;
+      color: #94A3B8;
+      font-size: 13px;
+    }
+    .footer a {
+      color: #64748B;
+      text-decoration: none;
+    }
+    .footer a:hover {
+      color: #0EA5E9;
+    }
+    @media (max-width: 640px) {
+      .hero h1 { font-size: 28px; }
+      .features-grid { grid-template-columns: 1fr; }
+      .topbar-name { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <nav class="topbar">
+    <a href="/" class="topbar-brand">
+      <div class="topbar-logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+        </svg>
+      </div>
+      <span class="topbar-name">AI Executive Planner</span>
+    </a>
+    <div class="topbar-actions">
+      <a href="/login" class="btn btn-secondary">Log In</a>
+      <a href="/signup" class="btn btn-primary">Sign Up</a>
+    </div>
+  </nav>
+
+  <section class="hero">
+    <div class="hero-badge">Built for small teams</div>
+    <h1>Turn Weekly Goals Into<br>Clear Execution Plans</h1>
+    <p>AI-powered construction timeline management with task dependencies, daily scheduling, and PDF export. Built for teams of 3-20 people.</p>
+    <div class="hero-actions">
+      <a href="/signup" class="btn btn-primary">Get Started</a>
+      <a href="/login" class="btn btn-secondary">Log In</a>
+    </div>
+  </section>
+
+  <section class="features">
+    <h2 class="features-title">Everything you need</h2>
+    <p class="features-sub">From planning to execution, all in one place</p>
+    <div class="features-grid">
+      <div class="feature-card">
+        <div class="feature-icon" style="background:#E0F2FE;">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0EA5E9" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        </div>
+        <h3>Construction Timelines</h3>
+        <p>93-step master templates with phases, dependencies, and daily scheduling views for every property.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon" style="background:#D1FAE5;">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#10B981" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
+        </div>
+        <h3>PDF Export</h3>
+        <p>Generate professional PDF reports of your project timelines and task schedules to share with your team.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon" style="background:#FEF3C7;">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#F59E0B" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        </div>
+        <h3>Team Management</h3>
+        <p>Role-based access for owners, managers, and employees. Everyone sees exactly what they need.</p>
+      </div>
+      <div class="feature-card">
+        <div class="feature-icon" style="background:#EDE9FE;">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#8B5CF6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+        </div>
+        <h3>AI-Powered Planning</h3>
+        <p>Input your weekly goals and let AI generate structured execution plans with priorities and task assignments.</p>
+      </div>
+    </div>
+  </section>
+
+  <footer class="footer">
+    <p>AI Executive Planner &middot; <a href="/login">Log In</a> &middot; <a href="/signup">Sign Up</a></p>
+    <p style="margin-top:8px;">&copy; 2026 All rights reserved.</p>
+  </footer>
+</body>
+</html>
