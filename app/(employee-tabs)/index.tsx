@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { StyleSheet, Text, View, ScrollView, Platform, ActivityIndicator, Pressable } from 'react-native';
+import { StyleSheet, Text, View, ScrollView, ActivityIndicator, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Colors from '@/constants/colors';
@@ -13,7 +13,6 @@ export default function TodayScreen() {
   const [dailyMessage, setDailyMessage] = useState<string | null>(null);
   const [isLoadingFocus, setIsLoadingFocus] = useState(false);
 
-  const webTopInset = Platform.OS === 'web' ? 67 : 0;
 
   const memberName = currentUser?.name || '';
   const todayTasks = currentUser ? getTodaysTasks(currentUser.id) : [];
@@ -69,7 +68,7 @@ export default function TodayScreen() {
 
   if (!currentPlan || !currentPlan.published) {
     return (
-      <View style={[styles.emptyContainer, { paddingTop: insets.top + webTopInset }]}>
+      <View style={styles.emptyContainer}>
         <View style={styles.emptyContent}>
           <View style={styles.emptyIcon}>
             <Ionicons name="hourglass-outline" size={40} color={Colors.light.textTertiary} />
@@ -89,7 +88,7 @@ export default function TodayScreen() {
     <View style={styles.container}>
       <ScrollView
         style={styles.scrollView}
-        contentContainerStyle={[styles.scrollContent, { paddingTop: insets.top + webTopInset + 16, paddingBottom: insets.bottom + 100 }]}
+        contentContainerStyle={[styles.scrollContent, { paddingTop: 16, paddingBottom: insets.bottom + 100 }]}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>

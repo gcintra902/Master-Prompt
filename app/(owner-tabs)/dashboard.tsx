@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View, ScrollView, Pressable, Platform, Alert } from 'react-native';
+import { StyleSheet, Text, View, ScrollView, Pressable, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
@@ -11,7 +11,6 @@ export default function DashboardScreen() {
   const insets = useSafeAreaInsets();
   const { currentPlan, publishPlan, updateTaskStatus } = useApp();
 
-  const webTopInset = Platform.OS === 'web' ? 67 : 0;
 
   const handlePublish = () => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
@@ -33,7 +32,7 @@ export default function DashboardScreen() {
 
   if (!currentPlan) {
     return (
-      <View style={[styles.emptyContainer, { paddingTop: insets.top + webTopInset }]}>
+      <View style={styles.emptyContainer}>
         <View style={styles.emptyContent}>
           <View style={styles.emptyIcon}>
             <Ionicons name="clipboard-outline" size={40} color={Colors.light.textTertiary} />
@@ -56,7 +55,7 @@ export default function DashboardScreen() {
     <View style={styles.container}>
       <ScrollView
         style={styles.scrollView}
-        contentContainerStyle={[styles.scrollContent, { paddingTop: insets.top + webTopInset + 16, paddingBottom: insets.bottom + 100 }]}
+        contentContainerStyle={[styles.scrollContent, { paddingTop: 16, paddingBottom: insets.bottom + 100 }]}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>

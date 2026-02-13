@@ -247,7 +247,6 @@ function HomeDetailModal({ homeId, visible, onClose }: { homeId: string | null; 
 
 export default function BasicTimelineScreen() {
   const insets = useSafeAreaInsets();
-  const webTopInset = Platform.OS === 'web' ? 67 : 0;
   const [showAdd, setShowAdd] = useState(false);
   const [newAddress, setNewAddress] = useState('');
   const [newLot, setNewLot] = useState('');
@@ -317,7 +316,7 @@ export default function BasicTimelineScreen() {
         keyExtractor={item => item.id}
         contentContainerStyle={[
           styles.listContent,
-          { paddingTop: insets.top + webTopInset + 16, paddingBottom: insets.bottom + 100 },
+          { paddingTop: 16, paddingBottom: insets.bottom + 100 },
         ]}
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={

@@ -1,11 +1,42 @@
 import { isLiquidGlassAvailable } from "expo-glass-effect";
-import { Tabs } from "expo-router";
+import { Tabs, router } from "expo-router";
 import { NativeTabs, Icon, Label } from "expo-router/unstable-native-tabs";
 import { BlurView } from "expo-blur";
-import { Platform, StyleSheet, useColorScheme, View } from "react-native";
+import { Platform, StyleSheet, useColorScheme, View, Pressable, Alert } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import Colors from "@/constants/colors";
+import { useApp } from "@/lib/app-context";
+import * as Haptics from "expo-haptics";
+
+function LogoutButton() {
+  const { logout } = useApp();
+
+  const handleLogout = () => {
+    Alert.alert(
+      "Log Out",
+      "Are you sure you want to log out?",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Log Out",
+          style: "destructive",
+          onPress: () => {
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            logout();
+            router.replace("/");
+          },
+        },
+      ]
+    );
+  };
+
+  return (
+    <Pressable onPress={handleLogout} style={{ marginRight: 16 }} testID="logout-button">
+      <Ionicons name="log-out-outline" size={24} color={Colors.light.textSecondary} />
+    </Pressable>
+  );
+}
 
 function NativeTabLayout() {
   return (
@@ -33,7 +64,18 @@ function ClassicTabLayout() {
       screenOptions={{
         tabBarActiveTintColor: Colors.light.accent,
         tabBarInactiveTintColor: Colors.light.tabIconDefault,
-        headerShown: false,
+        headerShown: true,
+        headerStyle: {
+          backgroundColor: Colors.light.background,
+          ...(isWeb ? { height: 110 } : {}),
+        },
+        headerTitleStyle: {
+          fontFamily: "Inter_600SemiBold",
+          fontSize: 17,
+          color: Colors.light.text,
+        },
+        headerShadowVisible: false,
+        headerRight: () => <LogoutButton />,
         tabBarStyle: {
           position: "absolute" as const,
           backgroundColor: isIOS ? "transparent" : Colors.light.surface,

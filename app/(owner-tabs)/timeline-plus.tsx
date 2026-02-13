@@ -399,7 +399,6 @@ function TemplateEditorModal({ templateId, visible, onClose }: { templateId: str
 
 export default function TimelinePlusScreen() {
   const insets = useSafeAreaInsets();
-  const webTopInset = Platform.OS === 'web' ? 67 : 0;
   const [tabMode, setTabMode] = useState<TabMode>('houses');
   const [showAddHouse, setShowAddHouse] = useState(false);
   const [showAddTemplate, setShowAddTemplate] = useState(false);
@@ -710,7 +709,7 @@ export default function TimelinePlusScreen() {
         keyExtractor={item => item.id}
         contentContainerStyle={[
           styles.listContent,
-          { paddingTop: insets.top + webTopInset + 16, paddingBottom: insets.bottom + 100 },
+          { paddingTop: 16, paddingBottom: insets.bottom + 100 },
         ]}
         showsVerticalScrollIndicator={false}
         ListHeaderComponent={

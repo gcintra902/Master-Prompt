@@ -1,5 +1,5 @@
 import React from 'react';
-import { StyleSheet, Text, View, ScrollView, Platform, Pressable } from 'react-native';
+import { StyleSheet, Text, View, ScrollView, Pressable } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Colors from '@/constants/colors';
@@ -11,11 +11,10 @@ export default function WeekScreen() {
   const insets = useSafeAreaInsets();
   const { currentUser, currentPlan, updateTaskStatus, logout } = useApp();
 
-  const webTopInset = Platform.OS === 'web' ? 67 : 0;
 
   if (!currentPlan || !currentPlan.published) {
     return (
-      <View style={[styles.emptyContainer, { paddingTop: insets.top + webTopInset }]}>
+      <View style={styles.emptyContainer}>
         <View style={styles.emptyContent}>
           <View style={styles.emptyIcon}>
             <Ionicons name="calendar-outline" size={40} color={Colors.light.textTertiary} />
@@ -45,7 +44,7 @@ export default function WeekScreen() {
     <View style={styles.container}>
       <ScrollView
         style={styles.scrollView}
-        contentContainerStyle={[styles.scrollContent, { paddingTop: insets.top + webTopInset + 16, paddingBottom: insets.bottom + 100 }]}
+        contentContainerStyle={[styles.scrollContent, { paddingTop: 16, paddingBottom: insets.bottom + 100 }]}
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.header}>
