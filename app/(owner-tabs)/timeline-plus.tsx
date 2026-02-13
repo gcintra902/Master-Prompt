@@ -362,6 +362,9 @@ export default function TimelinePlusScreen() {
   const [editorTemplateId, setEditorTemplateId] = useState<string | null>(null);
   const [editorVisible, setEditorVisible] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [showImporter, setShowImporter] = useState(false);
+  const [importName, setImportName] = useState('');
+  const [importText, setImportText] = useState('');
 
   const housesQuery = useQuery<House[]>({
     queryKey: ['/api/timeline/houses'],
@@ -420,6 +423,18 @@ export default function TimelinePlusScreen() {
       queryClient.invalidateQueries({ queryKey: ['/api/timeline/templates'] });
       setNewTemplateName(''); setNewTemplateDesc('');
       setShowAddTemplate(false);
+    },
+  });
+
+  const importTemplateMutation = useMutation({
+    mutationFn: async (data: { name: string; text: string }) => {
+      const res = await apiRequest('POST', '/api/timeline/templates/import', data);
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['/api/timeline/templates'] });
+      setImportName(''); setImportText('');
+      setShowImporter(false);
     },
   });
 
@@ -557,6 +572,12 @@ export default function TimelinePlusScreen() {
     </>
   );
 
+  const handleImportTemplate = () => {
+    if (!importName.trim() || !importText.trim()) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    importTemplateMutation.mutate({ name: importName.trim(), text: importText.trim() });
+  };
+
   const renderTemplatesContent = () => (
     <>
       {showAddTemplate ? (
@@ -565,7 +586,44 @@ export default function TimelinePlusScreen() {
           <TextInput style={styles.input} placeholder="Template name" placeholderTextColor={Colors.light.textTertiary} value={newTemplateName} onChangeText={setNewTemplateName} autoFocus />
           <TextInput style={styles.input} placeholder="Description (optional)" placeholderTextColor={Colors.light.textTertiary} value={newTemplateDesc} onChangeText={setNewTemplateDesc} />
           <Pressable onPress={() => { if (!newTemplateName.trim()) return; createTemplateMutation.mutate({ name: newTemplateName.trim(), description: newTemplateDesc.trim() }); }} disabled={!newTemplateName.trim()} style={[styles.confirmButton, !newTemplateName.trim() && { opacity: 0.5 }]}>
-            <Text style={styles.confirmButtonText}>Create Template</Text>
+            <Text style={styles.confirmButtonText}>Create Empty Template</Text>
+          </Pressable>
+          <Pressable onPress={() => { setShowAddTemplate(false); setShowImporter(true); }} style={[styles.confirmButton, { backgroundColor: '#8B5CF6' }]}>
+            <Ionicons name="download-outline" size={16} color="#FFF" />
+            <Text style={styles.confirmButtonText}> Import from Text</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {showImporter ? (
+        <View style={styles.addForm}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Text style={styles.addFormTitle}>Import Template from Text</Text>
+            <Pressable onPress={() => setShowImporter(false)} hitSlop={8}>
+              <Ionicons name="close" size={18} color={Colors.light.textTertiary} />
+            </Pressable>
+          </View>
+          <Text style={{ fontSize: 12, fontFamily: 'Inter_400Regular', color: Colors.light.textSecondary, lineHeight: 17 }}>
+            Paste numbered lines like: "1 Permit Box" - each step on its own line. Phases, dependencies, and types are auto-assigned.
+          </Text>
+          <TextInput style={styles.input} placeholder="Template name" placeholderTextColor={Colors.light.textTertiary} value={importName} onChangeText={setImportName} />
+          <TextInput
+            style={[styles.input, { minHeight: 160, textAlignVertical: 'top' as any }]}
+            placeholder={"1 Permit Box\n2 Pad Build\n3 Compact Test\n..."}
+            placeholderTextColor={Colors.light.textTertiary}
+            value={importText}
+            onChangeText={setImportText}
+            multiline
+            numberOfLines={10}
+          />
+          <Pressable
+            onPress={handleImportTemplate}
+            disabled={!importName.trim() || !importText.trim() || importTemplateMutation.isPending}
+            style={[styles.confirmButton, { backgroundColor: '#8B5CF6' }, (!importName.trim() || !importText.trim()) && { opacity: 0.5 }]}
+          >
+            {importTemplateMutation.isPending ? <ActivityIndicator size="small" color="#FFF" /> : (
+              <Text style={styles.confirmButtonText}>Import Template</Text>
+            )}
           </Pressable>
         </View>
       ) : null}
@@ -607,14 +665,14 @@ export default function TimelinePlusScreen() {
                 ) : null}
                 <Pressable
                   onPress={() => {
-                    if (tabMode === 'houses') { setShowAddHouse(!showAddHouse); setShowAddTemplate(false); }
-                    else { setShowAddTemplate(!showAddTemplate); setShowAddHouse(false); }
+                    if (tabMode === 'houses') { setShowAddHouse(!showAddHouse); setShowAddTemplate(false); setShowImporter(false); }
+                    else { setShowAddTemplate(!showAddTemplate); setShowAddHouse(false); setShowImporter(false); }
                     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                   }}
                   style={styles.addBtn}
                   testID="add-property-btn"
                 >
-                  <Ionicons name={showAddHouse || showAddTemplate ? 'close' : 'add'} size={22} color="#FFF" />
+                  <Ionicons name={showAddHouse || showAddTemplate || showImporter ? 'close' : 'add'} size={22} color="#FFF" />
                 </Pressable>
               </View>
             </View>
