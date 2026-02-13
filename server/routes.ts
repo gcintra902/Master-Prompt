@@ -1,6 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "node:http";
 import OpenAI from "openai";
+import { registerTimelineRoutes } from "./timeline-routes";
 
 const openai = new OpenAI({
   apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
@@ -144,6 +145,8 @@ Respond with JSON: { "focusTasks": [{ "taskId": "id", "reason": "why this is a f
       res.status(500).json({ error: "Failed to generate daily focus" });
     }
   });
+
+  registerTimelineRoutes(app);
 
   const httpServer = createServer(app);
   return httpServer;
